@@ -173,3 +173,22 @@ test('reference catalog separates documentation from installed components', () =
   assert.match(page.report.value,/PS4 HEN Plugins: MIT/);
   assert.match(page.report.value,/não representam componentes instalados/);
 });
+
+test('new diagnostics hide stale exported reports and label the results region', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage,'Browser test',true);
+  const buttons=page.section.children[1].children[1].children;
+  const click=label=>buttons.find(x=>x.textContent===label).onclick();
+  click('Copiar relatório TXT');
+  assert.equal(page.report.style.display,'block');
+  click('Executar testes locais');
+  assert.equal(page.report.value,'');
+  assert.equal(page.report.style.display,'none');
+  assert.equal(page.report.attributes['aria-label'],'Relatório JSON local');
+  const region=page.section.children[1].children.find(x=>x.id==='bx-compat-results');
+  assert.equal(region.attributes.role,'region');
+  assert.equal(region.attributes['aria-label'],'Resultados dos diagnósticos locais');
+  click('Referências e licenças');
+  assert.match(page.report.value,/PhantomHEN-Webkit: repositório distinto/);
+  assert.match(page.report.value,/14\.00 e 14\.02/);
+});
