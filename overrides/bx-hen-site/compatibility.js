@@ -36,6 +36,24 @@
      return restored.kind===sample.kind&&restored.results[0][0]==='Interface'&&label.textContent==='ok'?'operacional (amostra local)':'falhou';
    } catch(e) {return 'falhou ou API indisponível';}
  }
+ function renderResults(items,query) {
+   var results=el('bx-compat-results'),count=0;
+   if(!results)return count;
+   query=String(query||'').toLowerCase().replace(/^\s+|\s+$/g,'');
+   while(results.firstChild)results.removeChild(results.firstChild);
+   for(var i=0;i<items.length;i++){
+     if(query&&(items[i][0]+' '+items[i][1]).toLowerCase().indexOf(query)===-1)continue;
+     var r=add(results,'div','bx-compat-row');
+     set(add(r,'span'),items[i][0]);set(add(r,'strong'),items[i][1]);count++;
+   }
+   return count;
+ }
+ function filterResults() {
+   var field=el('bx-compat-filter');
+   if(!last||!field){set(el('bx-compat-status'),'Execute os testes locais antes de pesquisar.');return;}
+   var count=renderResults(last.results,field.value);
+   set(el('bx-compat-status'),count+' de '+last.results.length+' resultados exibidos. O relatório completo permanece disponível.');
+ }
  function run() {
    var ua=navigator.userAgent||'', ps4=ua.indexOf('PlayStation 4')!==-1, fw='Não informado';
    var m=ua.match(/PlayStation 4[\/ ]([0-9]{1,2}\.[0-9]{2})(?=$|[); \/])/);
@@ -90,10 +108,8 @@
    history.push(last);if(history.length>5)history.shift();
    var previousReport=el('bx-compat-report');
    if(previousReport){previousReport.value='';previousReport.style.display='none';previousReport.setAttribute('aria-label','Relatório JSON local');}
-   var results=el('bx-compat-results');
-   if(results){while(results.firstChild)results.removeChild(results.firstChild);
-     for(var i=0;i<items.length;i++){var r=add(results,'div','bx-compat-row');set(add(r,'span'),items[i][0]);set(add(r,'strong'),items[i][1]);}
-   }
+   var filter=el('bx-compat-filter');if(filter)filter.value='';
+   renderResults(items,'');
    set(el('bx-compat-status'),'Diagnóstico executado localmente. Nenhum dado enviado.');
    return last;
  }
@@ -167,7 +183,7 @@
    set(el('bx-compat-status'),copied?'Relatório copiado; também disponível no campo abaixo.':'Relatório disponível no campo abaixo para cópia manual.');
  }
  function reset(){
-   last=null;history=[];var r=el('bx-compat-results');if(r)while(r.firstChild)r.removeChild(r.firstChild);
+   last=null;history=[];var filter=el('bx-compat-filter');if(filter)filter.value='';var r=el('bx-compat-results');if(r)while(r.firstChild)r.removeChild(r.firstChild);
    var area=el('bx-compat-report');if(area){area.value='';area.style.display='none';}
    set(el('bx-compat-status'),'Resultados e histórico desta sessão limpos. Testes de armazenamento usam somente chave temporária.');
  }
@@ -186,6 +202,7 @@
    var session=add(actions,'button','bx-mini');session.type='button';set(session,'Histórico JSON');session.onclick=exportSession;
    var refs=add(actions,'button','bx-mini');refs.type='button';set(refs,'Referências e licenças');refs.onclick=showReferences;
    var clear=add(actions,'button','bx-mini');clear.type='button';set(clear,'Limpar resultados');clear.onclick=reset;
+   var filter=add(actions,'input','bx-mini');filter.id='bx-compat-filter';filter.type='text';filter.value='';filter.maxLength=100;filter.setAttribute('placeholder','Pesquisar resultados');filter.setAttribute('aria-label','Pesquisar resultados locais');filter.oninput=filterResults;filter.onchange=filterResults;
    var status=add(body,'p','bx-alert');status.id='bx-compat-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');set(status,'Pronto para executar os testes.');
    var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';results.setAttribute('role','region');results.setAttribute('aria-label','Resultados dos diagnósticos locais');
    var area=add(body,'textarea','bx-compat-report');area.id='bx-compat-report';area.readOnly=true;area.setAttribute('aria-label','Relatório JSON local');

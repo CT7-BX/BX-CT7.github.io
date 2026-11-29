@@ -192,3 +192,30 @@ test('new diagnostics hide stale exported reports and label the results region',
   assert.match(page.report.value,/PhantomHEN-Webkit: repositório distinto/);
   assert.match(page.report.value,/14\.00 e 14\.02/);
 });
+
+test('search filters displayed rows without changing complete exports or history', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage,'Browser test',true);
+  const actions=page.section.children[1].children[1].children;
+  const field=actions.find(x=>x.id==='bx-compat-filter');
+  const click=label=>actions.find(x=>x.textContent===label).onclick();
+  const total=page.rows.length;
+  field.value='  HTTPS  ';field.oninput();
+  assert.equal(page.rows.length,1);
+  assert.equal(page.rows[0].children[0].textContent,'HTTPS');
+  assert.match(page.status.textContent,/1 de /);
+  click('Copiar relatório JSON');
+  assert.equal(JSON.parse(page.report.value).results.length,total);
+  field.value='zzzzzzzz-no-match';field.onchange();
+  assert.equal(page.rows.length,0);
+  field.value='';field.oninput();
+  assert.equal(page.rows.length,total);
+  field.value='HTTPS';field.oninput();
+  click('Executar testes locais');
+  assert.equal(field.value,'');
+  assert.equal(page.rows.length,total);
+  field.value='HTTPS';field.oninput();
+  click('Limpar resultados');
+  assert.equal(field.value,'');
+  assert.equal(page.rows.length,0);
+});
