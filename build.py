@@ -31,19 +31,22 @@ from firmware_1402 import prepare_components, integrate_host
 firmware_addon = prepare_components(dest)
 from payload_updates import prepare, integrate
 payload_addon = prepare(dest)
+from authorized_hens import prepare as prepare_authorized_hens, integrate as integrate_authorized_hens
+authorized_addon = prepare_authorized_hens(dest)
 # Freeze both original and separately pinned 14.02 components before presentation edits.
 protected = {str(p.relative_to(dest)): hashlib.sha256(p.read_bytes()).hexdigest()
              for folder in ('src', 'includes/payloads') for p in (dest/folder).rglob('*') if p.is_file()}
 subprocess.run([sys.executable,str(root/'patch_runtime.py'),str(dest)],check=True)
 integrate_host(dest)
 integrate(dest)
+integrate_authorized_hens(dest)
 for name, digest in protected.items():
     if not (dest/name).is_file() or hashlib.sha256((dest/name).read_bytes()).hexdigest() != digest:
         raise RuntimeError('Protected upstream file changed: ' + name)
 (dest/'upstream-integrity.json').write_text(json.dumps({
     'repository': 'ArabPixel/WebKitty', 'revision': SHA,
     'protected_files': protected, 'physical_ps4_tested': False,
-    'firmware_addons': [firmware_addon, payload_addon]
+    'firmware_addons': [firmware_addon, payload_addon, authorized_addon]
 }, indent=2) + '\n', encoding='utf-8')
 # Metadata participates in the offline content revision too.
 from presentation import stamp_manifests, apply_gta_theme

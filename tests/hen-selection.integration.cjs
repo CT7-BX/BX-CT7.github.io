@@ -75,3 +75,64 @@ test('published nexHEN and ELF loaders match the reviewed pinned bytes', () => {
   const entries = manifest.split('CACHE:')[1].split('NETWORK:')[0].split('\n');
   for (const name of Object.keys(hashes)) assert.ok(entries.includes('../../../includes/payloads/' + name));
 });
+
+test('authorized PhantomHEN choices map to separate binaries only on declared firmware', () => {
+  for (const [firmware, flavor, filename] of [
+    ['14.00', 'PhantomHENWebkit', 'phantomhen-webkit.bin'],
+    ['14.02', 'PhantomHENWebkit', 'phantomhen-webkit.bin'],
+    ['14.02', 'PhantomHENV3', 'phantomhen-v3-1402.bin']
+  ]) {
+    const h = host(firmware);
+    h.context.saveJbFlavor('hen', flavor);
+    assert.equal(h.user.currentJbFlavor, flavor);
+    assert.equal(h.local.jailbreakFlavor, flavor);
+    assert.equal(h.session.payload_path, './includes/payloads/HEN/' + filename);
+    assert.equal(h.nodes['input[name="hen2"][value="' + flavor + '"]'].checked, true);
+    h.context.updateHenFlavorVisibility(firmware);
+    assert.equal(h.visible[flavor + '-label-initial'], true);
+    assert.equal(h.visible[flavor + '-label-exploit'], true);
+  }
+});
+
+test('unsupported new selections and persisted PhantomHEN preferences are handled safely', () => {
+  for (const [firmware, flavor] of [
+    ['14.00', 'PhantomHENV3'], ['13.52', 'PhantomHENWebkit'],
+    ['14.01', 'PhantomHENWebkit'], ['14.03', 'PhantomHENV3']
+  ]) {
+    const h = host(firmware);
+    h.context.saveJbFlavor('hen', flavor);
+    assert.equal(h.user.currentJbFlavor, 'GoldHEN');
+    assert.equal(h.session.payload_path, undefined);
+    h.user.currentJbFlavor = flavor;
+    h.context.loadJbFlavor();
+    assert.equal(h.user.currentJbFlavor, 'GoldHEN');
+    assert.match(h.session.payload_path, /goldhen_/);
+    h.context.updateHenFlavorVisibility(firmware);
+    assert.equal(h.visible[flavor + '-label-initial'], false);
+  }
+});
+
+test('PhantomHEN packaged bytes and offline manifests match the authorized sources', () => {
+  const expected = {
+    'phantomhen-v3-1402.bin': '5d5f981a3350d87505bacb144e3c2e9cb8c531cc76c78374121a813f88208435',
+    'phantomhen-webkit.bin': '651e7dd047b504fea2ac62cf0edf46bb4f0d0acf0bd0bf2f8fa57b19cd6e5a38'
+  };
+  for (const [name, hash] of Object.entries(expected)) {
+    const data = fs.readFileSync('dist/includes/payloads/HEN/' + name);
+    assert.equal(crypto.createHash('sha256').update(data).digest('hex'), hash);
+    assert.ok(fs.readFileSync('dist/includes/caches/manifest/1402.manifest', 'utf8')
+      .split('\n').includes('../../../includes/payloads/HEN/' + name));
+  }
+  const manifest1400 = fs.readFileSync('dist/includes/caches/manifest/1400.manifest', 'utf8');
+  assert.ok(manifest1400.split('\n').includes('../../../includes/payloads/HEN/phantomhen-webkit.bin'));
+  assert.ok(!manifest1400.includes('phantomhen-v3-1402.bin'));
+  const html = fs.readFileSync('dist/index.html', 'utf8');
+  for (const id of ['PhantomHENV3', 'PhantomHENWebkit']) {
+    assert.equal((html.match(new RegExp('value="' + id + '"', 'g')) || []).length, 2);
+  }
+  const h = host('14.02');
+  h.context.saveJbFlavor('hen', 'PhantomHENV3');
+  h.context.saveJbFlavor('hen2', 'GoldHEN');
+  assert.equal(h.user.currentJbFlavor, 'GoldHEN');
+  assert.match(h.session.payload_path, /goldhen_/);
+});
