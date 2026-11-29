@@ -56,6 +56,20 @@ function bxAuthorizedHenSupported(value) {
     return !!component && component.firmwares.indexOf(getPs4FwVersion()) !== -1;
 }
 
+function bxUpdateAuthorizedHenChoices() {
+    for (var id in BX_AUTHORIZED_HENS) {
+        if (!Object.prototype.hasOwnProperty.call(BX_AUTHORIZED_HENS, id)) continue;
+        var supported = bxAuthorizedHenSupported(id);
+        var names = ['hen', 'hen2'];
+        for (var i = 0; i < names.length; i++) {
+            var input = document.querySelector('input[name="' + names[i] + '"][value="' + id + '"]');
+            if (input) input.disabled = !supported;
+        }
+        toggleVisibility(id + '-label-initial', true);
+        toggleVisibility(id + '-label-exploit', true);
+    }
+}
+
 ''' % json.dumps(registry) + source
     path.write_text(source, encoding='utf-8')
     replace_required(root, 'includes/js/HENs.js', 'function chooseHEN() {', '''function chooseHEN() {
@@ -74,6 +88,7 @@ function bxAuthorizedHenSupported(value) {
         return;
     }''')
     replace_required(root, 'includes/js/HENs.js', 'function loadJbFlavor() {', '''function loadJbFlavor() {
+    bxUpdateAuthorizedHenChoices();
     if (BX_AUTHORIZED_HENS[user.currentJbFlavor] && !bxAuthorizedHenSupported(user.currentJbFlavor)) {
         user.currentJbFlavor = DEFAULT_HEN;
         storage.set('jailbreakFlavor', DEFAULT_HEN);
@@ -81,13 +96,7 @@ function bxAuthorizedHenSupported(value) {
     }''')
     replace_required(root, 'includes/js/HENs.js',
                      'function updateHenFlavorVisibility(fwVersion) {', '''function updateHenFlavorVisibility(fwVersion) {
-    for (var id in BX_AUTHORIZED_HENS) {
-        if (Object.prototype.hasOwnProperty.call(BX_AUTHORIZED_HENS, id)) {
-            var visible = BX_AUTHORIZED_HENS[id].firmwares.indexOf(String(fwVersion)) !== -1;
-            toggleVisibility(id + '-label-initial', visible);
-            toggleVisibility(id + '-label-exploit', visible);
-        }
-    }''')
+    bxUpdateAuthorizedHenChoices();''')
     page = root / 'index.html'
     html = page.read_text(encoding='utf-8')
     # Copy the existing selector markup so both menus retain their styling.
@@ -102,8 +111,10 @@ function bxAuthorizedHenSupported(value) {
             label = match.group().replace('nexHEN', component['id'])
             label = re.sub(r'title="[^"]*"', '', label)
             label = re.sub(r'(<span\b[^>]*>)[\s\S]*?(</span>)',
-                           lambda m: m[1] + component['label'] + ' (experimental)' + m[2], label)
-            label = label.replace('<label', '<label title="Suporte declarado pelo autor. Sem validação física no PS4."', 1)
+                           lambda m: m[1] + component['label'] + '<br>' + ' / '.join(component['firmwares']) + ' · experimental' + m[2], label)
+            label = label.replace('class="hidden ', 'class="', 1)
+            label = label.replace('<input ', '<input disabled ', 1)
+            label = label.replace('<label', '<label title="Seleção disponível somente no firmware declarado. Sem validação física no PS4."', 1)
             labels.append(label)
         html = html[:match.end()] + '\n' + '\n'.join(labels) + html[match.end():]
     page.write_text(html, encoding='utf-8')

@@ -91,6 +91,7 @@ test('authorized PhantomHEN choices map to separate binaries only on declared fi
     h.context.updateHenFlavorVisibility(firmware);
     assert.equal(h.visible[flavor + '-label-initial'], true);
     assert.equal(h.visible[flavor + '-label-exploit'], true);
+    assert.equal(h.nodes['input[name="hen"][value="' + flavor + '"]'].disabled, false);
   }
 });
 
@@ -108,7 +109,19 @@ test('unsupported new selections and persisted PhantomHEN preferences are handle
     assert.equal(h.user.currentJbFlavor, 'GoldHEN');
     assert.match(h.session.payload_path, /goldhen_/);
     h.context.updateHenFlavorVisibility(firmware);
-    assert.equal(h.visible[flavor + '-label-initial'], false);
+    assert.equal(h.visible[flavor + '-label-initial'], true);
+    assert.equal(h.nodes['input[name="hen"][value="' + flavor + '"]'].disabled, true);
+  }
+});
+
+test('external browser initialization displays PhantomHEN choices with disabled controls', () => {
+  const h = host();
+  h.context.navigator.userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+  h.context.loadJbFlavor();
+  for (const flavor of ['PhantomHENV3', 'PhantomHENWebkit']) {
+    assert.equal(h.visible[flavor + '-label-initial'], true);
+    assert.equal(h.nodes['input[name="hen"][value="' + flavor + '"]'].disabled, true);
+    assert.equal(h.nodes['input[name="hen2"][value="' + flavor + '"]'].disabled, true);
   }
 });
 
@@ -127,6 +140,9 @@ test('PhantomHEN packaged bytes and offline manifests match the authorized sourc
   assert.ok(manifest1400.split('\n').includes('../../../includes/payloads/HEN/phantomhen-webkit.bin'));
   assert.ok(!manifest1400.includes('phantomhen-v3-1402.bin'));
   const html = fs.readFileSync('dist/index.html', 'utf8');
+  const selectionHash = crypto.createHash('sha256')
+    .update(fs.readFileSync('dist/includes/js/HENs.js')).digest('hex').slice(0, 16);
+  assert.ok(html.includes('includes/js/HENs.js?bxv=' + selectionHash));
   for (const id of ['PhantomHENV3', 'PhantomHENWebkit']) {
     assert.equal((html.match(new RegExp('value="' + id + '"', 'g')) || []).length, 2);
   }

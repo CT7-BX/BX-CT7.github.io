@@ -86,7 +86,7 @@ def assemble_host(root, source):
     start = text.index('function getScript('); end = text.index('function isHttps()',start)
     utility.write_text(text[:start] + (source/'script-loader.js').read_text() + '\n' + text[end:])
     # Bind each critical host resource to its content, avoiding mixed HTTP/AppCache generations.
-    names = ['host-intent.js','utilities.js','jailbreak.js','jailbreak-legacy.js','deliverPayload.js','host-return.js',
+    names = ['HENs.js','host-intent.js','utilities.js','jailbreak.js','jailbreak-legacy.js','deliverPayload.js','host-return.js',
              'cache.js','cache-status.js','iframe_cache.js','site-status.js','events.js']
     references = {}
     for name in names:
