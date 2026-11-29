@@ -146,3 +146,30 @@ test('history is bounded, compares actual changes and clears with reset', () => 
   assert.match(page.status.textContent,/Nenhum diagnóstico/);
   assert.equal(page.report.value,'');
 });
+
+test('session export includes only bounded local reports and respects reset', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage,'Browser test',true);
+  const buttons=page.section.children[1].children[1].children;
+  const click=label=>buttons.find(x=>x.textContent===label).onclick();
+  for(let i=0;i<7;i++)click('Executar testes locais');
+  click('Histórico JSON');
+  const report=JSON.parse(page.report.value);
+  assert.equal(report.project,'BX-HEN');
+  assert.equal(report.reports.length,5);
+  assert.equal(page.report.attributes['aria-label'],'Histórico JSON local');
+  assert.match(page.status.textContent,/Nenhum dado enviado/);
+  click('Limpar resultados');
+  click('Histórico JSON');
+  assert.match(page.status.textContent,/Nenhum diagnóstico/);
+  assert.equal(page.report.value,'');
+});
+test('reference catalog separates documentation from installed components', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage,'Browser test',true);
+  page.section.children[1].children[1].children.find(x=>x.textContent==='Referências e licenças').onclick();
+  assert.match(page.report.value,/Akatsuki: AGPL-3.0/);
+  assert.match(page.report.value,/PhantomHEN V3: licença não identificada/);
+  assert.match(page.report.value,/PS4 HEN Plugins: MIT/);
+  assert.match(page.report.value,/não representam componentes instalados/);
+});

@@ -123,6 +123,26 @@
    if(!changed)lines.push('Nenhuma diferença entre os resultados.');
    showLocalReport(lines,'Comparação de diagnósticos',changed+' resultado(s) diferente(s). Isso não confirma falha ou suporte ao console.');
  }
+ function exportSession() {
+   if(!history.length){set(el('bx-compat-status'),'Nenhum diagnóstico nesta sessão.');return;}
+   try {
+     var data={project:'BX-HEN',scope:'histórico local da página; não verifica desbloqueio',reports:history};
+     showLocalReport([JSON.stringify(data,null,2)],'Histórico JSON local','Histórico JSON disponível para cópia manual. Nenhum dado enviado.');
+   } catch(e){set(el('bx-compat-status'),'Não foi possível gerar o histórico JSON.');}
+ }
+ function showReferences() {
+   showLocalReport([
+     'BX-HEN — Referências e licenças',
+     'Consulta documental; nenhum código ou binário externo importado.',
+     '',
+     'Akatsuki: AGPL-3.0 ou posterior; painel e autenticação dependem de servidor Python.',
+     'PhantomHEN V3: licença não identificada; execução não validada pelo BX-HEN.',
+     'DeadHEN: licenças dos componentes não verificadas integralmente.',
+     'PS4 HEN Plugins: MIT na raiz; componente de servidor GPL-3.0 ou posterior.',
+     '',
+     'Estas referências não representam componentes instalados, nem confirmação de compatibilidade.'
+   ],'Referências e licenças','Informações documentais; nenhum componente executado.');
+ }
  function formatText(data) {
    var lines=[data.project+' — '+data.module,'Data: '+data.timestamp,'Escopo: '+data.scope,''];
    for(var i=0;i<data.results.length;i++)lines.push(data.results[i][0]+': '+data.results[i][1]);
@@ -160,6 +180,8 @@
    var txt=add(actions,'button','bx-mini');txt.type='button';set(txt,'Copiar relatório TXT');txt.onclick=function(){copy('txt');};
    var hist=add(actions,'button','bx-mini');hist.type='button';set(hist,'Histórico local');hist.onclick=showHistory;
    var compare=add(actions,'button','bx-mini');compare.type='button';set(compare,'Comparar diagnósticos');compare.onclick=compareHistory;
+   var session=add(actions,'button','bx-mini');session.type='button';set(session,'Histórico JSON');session.onclick=exportSession;
+   var refs=add(actions,'button','bx-mini');refs.type='button';set(refs,'Referências e licenças');refs.onclick=showReferences;
    var clear=add(actions,'button','bx-mini');clear.type='button';set(clear,'Limpar resultados');clear.onclick=reset;
    var status=add(body,'p','bx-alert');status.id='bx-compat-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');set(status,'Pronto para executar os testes.');
    var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';
