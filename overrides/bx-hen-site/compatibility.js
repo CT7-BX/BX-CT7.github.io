@@ -99,7 +99,7 @@
      ['PhantomHEN (referência documental)','V3 / HEN 184; firmware 14.02 declarado por idntusemodz; não integrado nem validado no PS4'],
      ['PhantomHEN (base anterior)','ZIP PS4HEN v2.2.0 BETA: faixa 5.05 a 12.02 declarada; distinta da V3'],
      ['DeadHEN (validação 13.52)','suporte ao 13.52 não confirmado pelo README; inicialização física do 14.02 não verificada pelo autor'],
-     ['PhantomHEN (validação 13.52)','suporte ao 13.52 não confirmado nem na base anterior nem no README da V3'],
+     ['PhantomHEN em 13.52','Não integrado no BX-HEN; compatibilidade não confirmada neste projeto. O perfil 13.52 indica apenas roteamento estático; execução no PS4 não verificada'],
      ['Licenças de terceiros','Akatsuki: AGPL-3.0 ou posterior; licenças integrais não verificadas; licença do repositório PhantomHEN V3 não identificada'],
      ['Licenças PS4 HEN Plugins','MIT na raiz; componentes de servidor sob GPL-3.0 ou posterior; nenhum código externo importado'],
      ['GoldHEN ativo','não verificável pela página']
