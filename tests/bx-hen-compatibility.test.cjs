@@ -219,3 +219,22 @@ test('search filters displayed rows without changing complete exports or history
   assert.equal(field.value,'');
   assert.equal(page.rows.length,0);
 });
+
+test('local module selection rejects unknown identifiers and verifies only registered local actions', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage,'Browser test',true);
+  const actions=page.section.children[1].children[1].children;
+  const field=actions.find(x=>x.id==='bx-compat-module');
+  const click=label=>actions.find(x=>x.textContent===label).onclick();
+  assert.equal(field.children.length,8);
+  field.value='unknown';click('Abrir módulo local');
+  assert.match(page.status.textContent,/módulo local válido/);
+  field.value='json';click('Abrir módulo local');
+  assert.equal(JSON.parse(page.report.value).project,'BX-HEN');
+  field.value='references';click('Abrir módulo local');
+  assert.match(page.report.value,/Referências e licenças/);
+  click('Verificar módulos locais');
+  assert.match(page.status.textContent,/7 de 7 registros locais válidos/);
+  assert.match(page.report.value,/não testa binários ou carregadores HEN/);
+  assert.equal(page.report.attributes['aria-label'],'Verificação dos módulos locais');
+});

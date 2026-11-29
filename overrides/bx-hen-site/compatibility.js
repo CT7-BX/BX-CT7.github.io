@@ -187,6 +187,37 @@
    var area=el('bx-compat-report');if(area){area.value='';area.style.display='none';}
    set(el('bx-compat-status'),'Resultados e histórico desta sessão limpos. Testes de armazenamento usam somente chave temporária.');
  }
+ function localModules(){
+   return [
+     {id:'diagnostics',label:'Diagnósticos locais',action:run},
+     {id:'json',label:'Relatório JSON',action:function(){copy('json');}},
+     {id:'text',label:'Relatório TXT',action:function(){copy('txt');}},
+     {id:'history',label:'Histórico local',action:showHistory},
+     {id:'compare',label:'Comparar diagnósticos',action:compareHistory},
+     {id:'session',label:'Histórico JSON',action:exportSession},
+     {id:'references',label:'Referências e licenças',action:showReferences}
+   ];
+ }
+ function selectLocalModule(id){
+   var list=localModules();
+   for(var i=0;i<list.length;i++){
+     if(list[i].id===id){
+       try{list[i].action();}catch(e){set(el('bx-compat-status'),'Não foi possível executar o módulo local selecionado.');}
+       return;
+     }
+   }
+   set(el('bx-compat-status'),'Selecione um módulo local válido.');
+ }
+ function verifyLocalModules(){
+   var list=localModules(),seen={},valid=0,lines=['BX-HEN — Verificação dos módulos do painel','Verificação estrutural de controles locais; não testa binários ou carregadores HEN.',''];
+   for(var i=0;i<list.length;i++){
+     var m=list[i],ok=typeof m.action==='function'&&typeof m.id==='string'&&!!m.id&&typeof m.label==='string'&&!!m.label&&!Object.prototype.hasOwnProperty.call(seen,m.id);
+     seen[m.id]=true;
+     if(ok)valid++;
+     lines.push(m.label+': '+(ok?'registro válido':'registro inválido'));
+   }
+   showLocalReport(lines,'Verificação dos módulos locais',valid+' de '+list.length+' registros locais válidos. Nenhum carregador testado.');
+ }
  function init(){
    var main=document.querySelector('main.main');if(!main||el('bx-compat'))return;
    var sec=add(main,'section','panel bx-compat');sec.id='bx-compat';
@@ -203,6 +234,13 @@
    var refs=add(actions,'button','bx-mini');refs.type='button';set(refs,'Referências e licenças');refs.onclick=showReferences;
    var clear=add(actions,'button','bx-mini');clear.type='button';set(clear,'Limpar resultados');clear.onclick=reset;
    var filter=add(actions,'input','bx-mini');filter.id='bx-compat-filter';filter.type='text';filter.value='';filter.maxLength=100;filter.setAttribute('placeholder','Pesquisar resultados');filter.setAttribute('aria-label','Pesquisar resultados locais');filter.oninput=filterResults;filter.onchange=filterResults;
+   var moduleSelect=add(actions,'select','bx-mini');moduleSelect.id='bx-compat-module';moduleSelect.setAttribute('aria-label','Selecionar módulo local');
+   var empty=add(moduleSelect,'option');empty.value='';set(empty,'Selecionar módulo local');
+   var modules=localModules();
+   for(var i=0;i<modules.length;i++){var option=add(moduleSelect,'option');option.value=modules[i].id;set(option,modules[i].label);}
+   moduleSelect.value='';
+   var execute=add(actions,'button','bx-mini');execute.type='button';set(execute,'Abrir módulo local');execute.onclick=function(){selectLocalModule(moduleSelect.value);};
+   var verify=add(actions,'button','bx-mini');verify.type='button';set(verify,'Verificar módulos locais');verify.onclick=verifyLocalModules;
    var status=add(body,'p','bx-alert');status.id='bx-compat-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');set(status,'Pronto para executar os testes.');
    var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';results.setAttribute('role','region');results.setAttribute('aria-label','Resultados dos diagnósticos locais');
    var area=add(body,'textarea','bx-compat-report');area.id='bx-compat-report';area.readOnly=true;area.setAttribute('aria-label','Relatório JSON local');
