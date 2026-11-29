@@ -2,7 +2,7 @@
    ES5 for older PS4 WebKit. Never accesses kernel, sends data, or executes payloads. */
 (function () {
  'use strict';
- var last = null;
+ var last = null, history = [];
  function el(id) { return document.getElementById(id); }
  function add(p,t,c) { var x=document.createElement(t); if(c)x.className=c;p.appendChild(x);return x; }
  function set(x,t) { if(x)x.textContent=String(t); }
@@ -83,15 +83,45 @@
      ['DeadHEN (validação 13.52)','suporte ao 13.52 não confirmado pelo README; inicialização física do 14.02 não verificada pelo autor'],
      ['PhantomHEN (validação 13.52)','suporte ao 13.52 não confirmado nem na base anterior nem no README da V3'],
      ['Licenças de terceiros','Akatsuki: AGPL-3.0 ou posterior; licenças integrais não verificadas; licença do repositório PhantomHEN V3 não identificada'],
+     ['Licenças PS4 HEN Plugins','MIT na raiz; componentes de servidor sob GPL-3.0 ou posterior; nenhum código externo importado'],
      ['GoldHEN ativo','não verificável pela página']
    ];
    last={project:'BX-HEN',module:'Compatibility Center 0.1',timestamp:new Date().toISOString(),scope:'diagnóstico local, não é teste de jailbreak',results:items};
+   history.push(last);if(history.length>5)history.shift();
    var results=el('bx-compat-results');
    if(results){while(results.firstChild)results.removeChild(results.firstChild);
      for(var i=0;i<items.length;i++){var r=add(results,'div','bx-compat-row');set(add(r,'span'),items[i][0]);set(add(r,'strong'),items[i][1]);}
    }
    set(el('bx-compat-status'),'Diagnóstico executado localmente. Nenhum dado enviado.');
    return last;
+ }
+ function showLocalReport(lines,label,message) {
+   var area=el('bx-compat-report');
+   if(!area)return;
+   area.value=lines.join('\n');area.style.display='block';
+   area.setAttribute('aria-label',label);
+   set(el('bx-compat-status'),message);
+ }
+ function showHistory() {
+   if(!history.length){set(el('bx-compat-status'),'Nenhum diagnóstico nesta sessão.');return;}
+   var lines=['BX-HEN — Histórico desta sessão','Somente memória da página; nenhum dado enviado.',''];
+   for(var i=0;i<history.length;i++)lines.push((i+1)+'. '+history[i].timestamp+' — '+history[i].results.length+' verificações');
+   showLocalReport(lines,'Histórico local','Histórico dos últimos '+history.length+' diagnósticos (máximo de 5).');
+ }
+ function compareHistory() {
+   if(history.length<2){set(el('bx-compat-status'),'Execute pelo menos dois diagnósticos para comparar.');return;}
+   var before=history[history.length-2],after=history[history.length-1];
+   var lines=['BX-HEN — Comparação local','Anterior: '+before.timestamp,'Atual: '+after.timestamp,''],changed=0,i,j,old;
+   for(i=0;i<after.results.length;i++){
+     old=null;
+     for(j=0;j<before.results.length;j++)if(before.results[j][0]===after.results[i][0]){old=before.results[j][1];break;}
+     if(old!==after.results[i][1]){
+       changed++;
+       lines.push(after.results[i][0]+': '+(old===null?'não registrado':old)+' → '+after.results[i][1]);
+     }
+   }
+   if(!changed)lines.push('Nenhuma diferença entre os resultados.');
+   showLocalReport(lines,'Comparação de diagnósticos',changed+' resultado(s) diferente(s). Isso não confirma falha ou suporte ao console.');
  }
  function formatText(data) {
    var lines=[data.project+' — '+data.module,'Data: '+data.timestamp,'Escopo: '+data.scope,''];
@@ -114,9 +144,9 @@
    set(el('bx-compat-status'),copied?'Relatório copiado; também disponível no campo abaixo.':'Relatório disponível no campo abaixo para cópia manual.');
  }
  function reset(){
-   last=null;var r=el('bx-compat-results');if(r)while(r.firstChild)r.removeChild(r.firstChild);
+   last=null;history=[];var r=el('bx-compat-results');if(r)while(r.firstChild)r.removeChild(r.firstChild);
    var area=el('bx-compat-report');if(area){area.value='';area.style.display='none';}
-   set(el('bx-compat-status'),'Resultados locais limpos. Testes de armazenamento usam somente chave temporária.');
+   set(el('bx-compat-status'),'Resultados e histórico desta sessão limpos. Testes de armazenamento usam somente chave temporária.');
  }
  function init(){
    var main=document.querySelector('main.main');if(!main||el('bx-compat'))return;
@@ -128,6 +158,8 @@
    var start=add(actions,'button','bx-mini');start.type='button';set(start,'Executar testes locais');start.onclick=run;
    var cp=add(actions,'button','bx-mini');cp.type='button';set(cp,'Copiar relatório JSON');cp.onclick=copy;
    var txt=add(actions,'button','bx-mini');txt.type='button';set(txt,'Copiar relatório TXT');txt.onclick=function(){copy('txt');};
+   var hist=add(actions,'button','bx-mini');hist.type='button';set(hist,'Histórico local');hist.onclick=showHistory;
+   var compare=add(actions,'button','bx-mini');compare.type='button';set(compare,'Comparar diagnósticos');compare.onclick=compareHistory;
    var clear=add(actions,'button','bx-mini');clear.type='button';set(clear,'Limpar resultados');clear.onclick=reset;
    var status=add(body,'p','bx-alert');status.id='bx-compat-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');set(status,'Pronto para executar os testes.');
    var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';

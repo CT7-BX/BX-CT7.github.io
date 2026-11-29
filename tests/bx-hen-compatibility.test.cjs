@@ -28,7 +28,7 @@ function testPage(storage, ua, details) {
   const section = find('bx-compat',main);
   section.children[1].children[1].children[0].onclick();
   const rows = find('bx-compat-results',main).children;
-  return details ? {rows, section, report:find('bx-compat-report',main), status:find('bx-compat-status',main)} : rows;
+  return details ? {rows, section, navigator, report:find('bx-compat-report',main), status:find('bx-compat-status',main)} : rows;
 }
 
 function values(rows) {
@@ -120,4 +120,29 @@ test('TXT and JSON reports remain available when clipboard API is absent', () =>
   assert.equal(page.report.value,'');
   assert.equal(page.report.style.display,'none');
   assert.equal(page.rows.length,0);
+});
+
+test('history is bounded, compares actual changes and clears with reset', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage,'Browser test',true);
+  const buttons=page.section.children[1].children[1].children;
+  const click=label=>buttons.find(x=>x.textContent===label).onclick();
+  click('Comparar diagnósticos');
+  assert.match(page.status.textContent,/pelo menos dois/);
+  page.navigator.language='en-US';
+  click('Executar testes locais');
+  click('Comparar diagnósticos');
+  assert.match(page.report.value,/Idioma do navegador: pt-BR → en-US/);
+  assert.equal(page.report.attributes['aria-label'],'Comparação de diagnósticos');
+  click('Executar testes locais');
+  click('Comparar diagnósticos');
+  assert.match(page.report.value,/Nenhuma diferença/);
+  for(let i=0;i<7;i++)click('Executar testes locais');
+  click('Histórico local');
+  assert.match(page.status.textContent,/últimos 5 diagnósticos/);
+  assert.equal(page.report.value.split('\n').filter(line=>/^\d+\./.test(line)).length,5);
+  click('Limpar resultados');
+  click('Histórico local');
+  assert.match(page.status.textContent,/Nenhum diagnóstico/);
+  assert.equal(page.report.value,'');
 });
