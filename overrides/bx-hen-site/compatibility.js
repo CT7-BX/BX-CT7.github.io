@@ -93,13 +93,25 @@
    set(el('bx-compat-status'),'Diagnóstico executado localmente. Nenhum dado enviado.');
    return last;
  }
- function copy() {
+ function formatText(data) {
+   var lines=[data.project+' — '+data.module,'Data: '+data.timestamp,'Escopo: '+data.scope,''];
+   for(var i=0;i<data.results.length;i++)lines.push(data.results[i][0]+': '+data.results[i][1]);
+   return lines.join('\n');
+ }
+ function copy(format) {
    var data=last||run(),area=el('bx-compat-report');
    if(!area)return;
-   area.style.display='block';area.value=JSON.stringify(data,null,2);area.focus();area.select();
-   var copied=false;
-   try{copied=document.execCommand('copy');}catch(e){}
-   set(el('bx-compat-status'),copied?'Relatório copiado; também disponível no campo abaixo.':'Selecione e copie o relatório no campo abaixo.');
+   var txt=format==='txt',copied=false;
+   try {
+     area.value=txt?formatText(data):JSON.stringify(data,null,2);
+   } catch(e) {
+     set(el('bx-compat-status'),'Não foi possível gerar o relatório.');
+     return;
+   }
+   area.style.display='block';
+   area.setAttribute('aria-label',txt?'Relatório TXT local':'Relatório JSON local');
+   try{area.focus();area.select();copied=document.execCommand('copy');}catch(e){}
+   set(el('bx-compat-status'),copied?'Relatório copiado; também disponível no campo abaixo.':'Relatório disponível no campo abaixo para cópia manual.');
  }
  function reset(){
    last=null;var r=el('bx-compat-results');if(r)while(r.firstChild)r.removeChild(r.firstChild);
@@ -115,8 +127,9 @@
    var actions=add(body,'div','bx-compat-actions');
    var start=add(actions,'button','bx-mini');start.type='button';set(start,'Executar testes locais');start.onclick=run;
    var cp=add(actions,'button','bx-mini');cp.type='button';set(cp,'Copiar relatório JSON');cp.onclick=copy;
+   var txt=add(actions,'button','bx-mini');txt.type='button';set(txt,'Copiar relatório TXT');txt.onclick=function(){copy('txt');};
    var clear=add(actions,'button','bx-mini');clear.type='button';set(clear,'Limpar resultados');clear.onclick=reset;
-   var status=add(body,'p','bx-alert');status.id='bx-compat-status';set(status,'Pronto para executar os testes.');
+   var status=add(body,'p','bx-alert');status.id='bx-compat-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');set(status,'Pronto para executar os testes.');
    var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';
    var area=add(body,'textarea','bx-compat-report');area.id='bx-compat-report';area.readOnly=true;area.setAttribute('aria-label','Relatório JSON local');
    var before=el('diagnostics');if(before&&before.parentNode===main)main.insertBefore(sec,before);
