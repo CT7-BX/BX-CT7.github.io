@@ -64,10 +64,11 @@
      ['Preferência por movimento reduzido',(function(){try{return typeof window.matchMedia==='function'?(window.matchMedia('(prefers-reduced-motion: reduce)').matches?'ativada':'não ativada ou não suportada'):'API indisponível';}catch(e){return 'consulta indisponível';}})()],
      ['Desbloqueio BX-HEN','não implementado'],
      ['DeadHEN (referência documental)','V1.0.0; build declarada para 14.02; ItsSploited-IDntUseModz; não integrado nem validado no PS4'],
-     ['PhantomHEN (referência documental)','README PS4HEN v2.2.0 BETA: 5.05 a 12.02; não integrado nem validado no PS4'],
+     ['PhantomHEN (referência documental)','V3 / HEN 184; firmware 14.02 declarado por idntusemodz; não integrado nem validado no PS4'],
+     ['PhantomHEN (base anterior)','ZIP PS4HEN v2.2.0 BETA: faixa 5.05 a 12.02 declarada; distinta da V3'],
      ['DeadHEN (validação 13.52)','suporte ao 13.52 não confirmado pelo README; inicialização física do 14.02 não verificada pelo autor'],
-     ['PhantomHEN (validação 13.52)','suporte ao 13.52 não confirmado pelo README; faixa declarada 5.05 a 12.02'],
-     ['Licenças de terceiros','Akatsuki: AGPL-3.0 ou posterior; licenças integrais dos componentes DeadHEN e PhantomHEN não verificadas'],
+     ['PhantomHEN (validação 13.52)','suporte ao 13.52 não confirmado nem na base anterior nem no README da V3'],
+     ['Licenças de terceiros','Akatsuki: AGPL-3.0 ou posterior; licenças integrais não verificadas; licença do repositório PhantomHEN V3 não identificada'],
      ['GoldHEN ativo','não verificável pela página']
    ];
    last={project:'BX-HEN',module:'Compatibility Center 0.1',timestamp:new Date().toISOString(),scope:'diagnóstico local, não é teste de jailbreak',results:items};
