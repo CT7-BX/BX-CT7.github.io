@@ -61,7 +61,7 @@
    var items=[
      ['Plataforma',ps4?'PS4':'Navegador externo'],
      ['Firmware informado',fw],
-     ['Perfil do host 13.52',fw==='13.52'?'configurado (roteamento estático)':'não confirmado'],
+     ['Alvo 13.53',fw==='13.53'?'corresponde':'não confirmado'],
      ['localStorage',testStorage('localStorage')],
      ['sessionStorage',testStorage('sessionStorage')],
      ['Canvas 2D',testCanvas()],
