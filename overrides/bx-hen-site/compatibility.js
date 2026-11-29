@@ -23,6 +23,19 @@
    try{var c=document.createElement('canvas');if(typeof c.getContext!=='function')return 'indisponível';return (c.getContext('webgl')||c.getContext('experimental-webgl'))?'disponível':'indisponível';}
    catch(e){return 'bloqueado';}
  }
+ function testReportInterface() {
+   try {
+     var sample={kind:'diagnostico-local',results:[['Interface','ok']]};
+     var box=document.createElement('div'), field=document.createElement('textarea');
+     field.value=JSON.stringify(sample);
+     box.appendChild(field);
+     var restored=JSON.parse(field.value);
+     var label=document.createElement('span');
+     set(label,restored.results[0][1]);
+     box.appendChild(label);
+     return restored.kind===sample.kind&&restored.results[0][0]==='Interface'&&label.textContent==='ok'?'operacional (amostra local)':'falhou';
+   } catch(e) {return 'falhou ou API indisponível';}
+ }
  function run() {
    var ua=navigator.userAgent||'', ps4=ua.indexOf('PlayStation 4')!==-1, fw='Não informado';
    var m=ua.match(/PlayStation 4[\/ ]([0-9]{1,2}\.[0-9]{2})(?=$|[); \/])/);
@@ -46,6 +59,7 @@
      ['Eventos DOM (API, indicativo)',(function(){try{return typeof document.addEventListener==='function'&&typeof document.removeEventListener==='function'?'APIs disponíveis (eventos não disparados)':'APIs indisponíveis';}catch(e){return 'consulta bloqueada';}})()],
      ['Seleção de texto (API, indicativo)',(function(){try{var t=document.createElement('textarea');return typeof t.select==='function'?'API disponível (seleção não executada)':'API indisponível';}catch(e){return 'consulta bloqueada';}})()],
      ['Download HTML (indicativo)',('download' in document.createElement('a'))?'atributo suportado':'atributo não detectado'],
+     ['Autoteste de interface e relatório (local)',testReportInterface()],
      ['HTTPS',location.protocol==='https:'?'sim':'não'],
      ['Estado de carregamento (indicativo)',typeof document.readyState==='string'?document.readyState:'não informado'],
      ['Histórico HTML5 (API, indicativo)',(window.history&&typeof window.history.pushState==='function'&&typeof window.history.replaceState==='function')?'APIs presentes (navegação não testada)':'APIs indisponíveis'],
