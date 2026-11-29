@@ -88,6 +88,8 @@
    ];
    last={project:'BX-HEN',module:'Compatibility Center 0.1',timestamp:new Date().toISOString(),scope:'diagnóstico local, não é teste de jailbreak',results:items};
    history.push(last);if(history.length>5)history.shift();
+   var previousReport=el('bx-compat-report');
+   if(previousReport){previousReport.value='';previousReport.style.display='none';previousReport.setAttribute('aria-label','Relatório JSON local');}
    var results=el('bx-compat-results');
    if(results){while(results.firstChild)results.removeChild(results.firstChild);
      for(var i=0;i<items.length;i++){var r=add(results,'div','bx-compat-row');set(add(r,'span'),items[i][0]);set(add(r,'strong'),items[i][1]);}
@@ -137,6 +139,7 @@
      '',
      'Akatsuki: AGPL-3.0 ou posterior; painel e autenticação dependem de servidor Python.',
      'PhantomHEN V3: licença não identificada; execução não validada pelo BX-HEN.',
+     'PhantomHEN-Webkit: repositório distinto; documentação declara 14.00 e 14.02; licença não identificada; execução não validada pelo BX-HEN.',
      'DeadHEN: licenças dos componentes não verificadas integralmente.',
      'PS4 HEN Plugins: MIT na raiz; componente de servidor GPL-3.0 ou posterior.',
      '',
@@ -184,7 +187,7 @@
    var refs=add(actions,'button','bx-mini');refs.type='button';set(refs,'Referências e licenças');refs.onclick=showReferences;
    var clear=add(actions,'button','bx-mini');clear.type='button';set(clear,'Limpar resultados');clear.onclick=reset;
    var status=add(body,'p','bx-alert');status.id='bx-compat-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');set(status,'Pronto para executar os testes.');
-   var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';
+   var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';results.setAttribute('role','region');results.setAttribute('aria-label','Resultados dos diagnósticos locais');
    var area=add(body,'textarea','bx-compat-report');area.id='bx-compat-report';area.readOnly=true;area.setAttribute('aria-label','Relatório JSON local');
    var before=el('diagnostics');if(before&&before.parentNode===main)main.insertBefore(sec,before);
    var nav=document.querySelector('.sidebar');
