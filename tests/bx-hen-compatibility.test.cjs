@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('overrides/bx-hen-site/compatibility.js', 'utf8');
 
-function testPage(storage, ua) {
+function testPage(storage, ua, details) {
   function element(tag) {
     return {tagName: tag, children: [], textContent: '', attributes: {}, style: {},
       appendChild(x) { x.parentNode = this; this.children.push(x); return x; },
@@ -27,7 +27,8 @@ function testPage(storage, ua) {
   vm.runInNewContext(source, {document,window,navigator,location:{protocol:'https:'},screen:window.screen,Date,Math,JSON}, {filename:'compatibility.js',timeout:1000});
   const section = find('bx-compat',main);
   section.children[1].children[1].children[0].onclick();
-  return find('bx-compat-results',main).children;
+  const rows = find('bx-compat-results',main).children;
+  return details ? {rows, section, report:find('bx-compat-report',main), status:find('bx-compat-status',main)} : rows;
 }
 
 function values(rows) {
@@ -95,4 +96,28 @@ test('WebGL is unavailable rather than blocked when an old browser lacks canvas 
   const result=values(testPage(storage));
   assert.equal(result.WebGL,'indisponível');
   assert.equal(result['Canvas 2D'],'indisponível');
+});
+
+test('TXT and JSON reports remain available when clipboard API is absent', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage, 'Browser test', true);
+  const buttons=page.section.children[1].children[1].children;
+  const button=label=>buttons.find(x=>x.textContent===label);
+  button('Copiar relatório TXT').onclick();
+  assert.match(page.report.value, /BX-HEN/);
+  assert.match(page.report.value, /Interface e relatório|interface e relatório/);
+  assert.match(page.report.value, /HTTPS: sim/);
+  assert.equal(page.report.attributes['aria-label'],'Relatório TXT local');
+  assert.equal(page.report.style.display,'block');
+  assert.match(page.status.textContent,/cópia manual/);
+  assert.equal(page.status.attributes['aria-live'],'polite');
+  button('Copiar relatório JSON').onclick();
+  const report=JSON.parse(page.report.value);
+  assert.equal(report.project,'BX-HEN');
+  assert.equal(report.results.find(x=>x[0]==='HTTPS')[1],'sim');
+  assert.equal(page.report.attributes['aria-label'],'Relatório JSON local');
+  button('Limpar resultados').onclick();
+  assert.equal(page.report.value,'');
+  assert.equal(page.report.style.display,'none');
+  assert.equal(page.rows.length,0);
 });
