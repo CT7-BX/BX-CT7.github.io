@@ -69,3 +69,24 @@ test('active payload transfer blocks a new chain and the scheduled return naviga
  await e.c.bxHostRuntime.prepare(()=>{});assert.equal(e.c.bxHostRuntime.isBusy(),true);await e.c.jailbreak();assert.equal(e.launches,0);
  active=false;await e.c.jailbreak();e.c.jailbreakSuccess();active=true;e.timers[0].fn();assert.equal(e.c.location.href,'unchanged');assert.equal(e.launches,1);
 });
+
+test('late cleanup and success cannot revive a failed or interrupted attempt',async()=>{
+ for(const terminal of ['failed','interrupted']){
+  const e=env();await e.c.bxHostRuntime.prepare(()=>{});await e.c.jailbreak();
+  if(terminal==='failed')e.c.bxHostRuntime.fail(Error('request expired'));else {e.emit('pagehide');e.emit('pageshow',{persisted:true});}
+  e.c.cleanUp();e.c.jailbreakSuccess();
+  assert.equal(e.c.bxHostRuntime.state(),terminal);
+  assert.equal(e.successes,0);
+  assert.equal(e.nodes['initial-screen'].classList.contains('hidden'),false);
+ }
+});
+test('duplicate cleanup cannot reset a completed attempt or hide its controls',async()=>{
+ const e=env();await e.c.bxHostRuntime.prepare(()=>{});await e.c.jailbreak();e.c.jailbreakSuccess();
+ e.c.cleanUp();e.c.jailbreakSuccess();
+ assert.equal(e.c.bxHostRuntime.state(),'completed');assert.equal(e.successes,1);
+ assert.equal(e.nodes['initial-screen'].classList.contains('hidden'),false);
+});
+test('completed attempts cannot start another chain without reopening the page',async()=>{
+ const e=env();await e.c.bxHostRuntime.prepare(()=>{});await e.c.jailbreak();e.c.jailbreakSuccess();await e.c.jailbreak();
+ assert.equal(e.launches,1);assert.equal(e.c.bxHostRuntime.state(),'completed');
+});

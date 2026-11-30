@@ -39,6 +39,9 @@
     }
     function launch(operation) {
         if (running()) return Promise.resolve(false);
+        if (phase === 'completed' && completed) {
+            releaseClick(); notice('Esta tentativa já terminou. Reabra o host antes de iniciar outra tentativa.'); return Promise.resolve(false);
+        }
         if (transferring()) { releaseClick(); notice('Aguarde o envio do payload terminar antes de iniciar.'); return Promise.resolve(false); }
         if (!prepared || phase === 'failed' || phase === 'interrupted' || window.bxCacheEntryPending) {
             releaseClick(); notice(prepared ? 'Reabra o host para iniciar uma nova tentativa.' : 'Aguarde a preparação do host terminar antes de iniciar.'); return Promise.resolve(false);
@@ -78,11 +81,12 @@
         return launch(function () { return originalLaunch.apply(self,args); });
     };
     if (typeof originalCleanup === 'function') window.cleanUp = function () {
+        if (phase === 'failed' || phase === 'interrupted' || (phase === 'completed' && completed)) return;
         completed = false; signal('running'); hideClass(true);
         return originalCleanup.apply(this,arguments);
     };
     if (typeof originalSuccess === 'function') window.jailbreakSuccess = function () {
-        if (phase === 'interrupted' || (phase === 'completed' && completed)) return;
+        if (phase === 'failed' || phase === 'interrupted' || (phase === 'completed' && completed)) return;
         var binloader = typeof storage !== 'undefined' && storage.session.getBoolean('binloader',false);
         var result;
         try { result = originalSuccess.apply(this,arguments); } catch (error) { fail(error); return; }
