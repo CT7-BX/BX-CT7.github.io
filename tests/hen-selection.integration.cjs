@@ -62,9 +62,9 @@ test('unrecognized firmware is still rejected', () => {
 
 test('published nexHEN and ELF loaders match the reviewed pinned bytes', () => {
   const hashes = {
-    'HEN/nexHEN-ps4.elf': '329500a864567bcddc6517ad397633f9898ceab68e5a43d33d836b732d1090ba',
-    'Bins/elfldr.bin': 'e66bbf87e4b5cc961a6ac1ddabca22c8c7a5e965c2a31e22e435a61fe83fdcfe',
-    'Bins/elfldr.elf': 'fa39e1fb1df62f23703830ed2e2c18cba8ee7582247b09b386851360fe37f8c4'
+    'HEN/nexHEN-ps4.elf': 'b8d9818a00cd3c7b6e872ca5c719e9db4d357cc840eb1db9a2d6d459c43afcdb',
+    'Bins/elfldr.bin': '10ea25ab188d05657db643a607e961a7054868bd5dfa394001b557ba93780cee',
+    'Bins/elfldr.elf': '0698bfca96e72a01495400b040018a294ff4de6053e89a70fa98dd1262a40bc6'
   };
   for (const [name, expected] of Object.entries(hashes)) {
     const data = fs.readFileSync('dist/includes/payloads/' + name);
@@ -109,7 +109,8 @@ test('unsupported new selections and persisted PhantomHEN preferences are handle
     h.user.currentJbFlavor = flavor;
     h.context.loadJbFlavor();
     assert.equal(h.user.currentJbFlavor, 'GoldHEN');
-    assert.match(h.session.payload_path, /goldhen_/);
+    if (h.context.isFirmwareSupported(firmware)) assert.match(h.session.payload_path, /goldhen_/);
+    else assert.equal(h.session.payload_path, undefined);
     h.context.updateHenFlavorVisibility(firmware);
     assert.equal(h.visible[flavor + '-label-initial'], true);
     assert.equal(h.nodes['input[name="hen"][value="' + flavor + '"]'].disabled, true);

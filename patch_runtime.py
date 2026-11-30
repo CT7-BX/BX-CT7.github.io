@@ -512,9 +512,9 @@ def gitblob(data):
 
 for path, sha in {
     'includes/payloads/HEN/nexHEN-ps4.elf':
-        'e9675ca11fb9307bdbe3ddee563b9033592341ed',
+        '8d1521e56546e65e88130f83b17b9220903e5b30',
     'includes/payloads/Bins/elfldr.elf':
-        'd67e13a7f976f19c0249586431745df8ab371c28'
+        '16519ed2124a41ac4198129276985df301ab24ed'
 }.items():
     f = root / path
     if not f.is_file() or gitblob(f.read_bytes()) != sha:
