@@ -1,0 +1,9 @@
+artifacts/
+tmp/
+installer/build/
+installer/*.bin
+installer/*.map
+installer/source/*.inc.c
+kpayload/build/
+kpayload/*.bin
+kpayload/*.map

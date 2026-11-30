@@ -1,0 +1,53 @@
+name: Compile PhantomHEN 13.52
+on:
+  push:
+    branches: [phantomhen-1352]
+    paths:
+      - 'native-phantomhen/**'
+      - '!native-phantomhen/artifacts/**'
+      - '.github/workflows/phantomhen-1352.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phantomhen-1352-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out pinned payload SDK
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: Scene-Collective/ps4-payload-sdk
+          ref: fd4f7299d1da5f5601c164a02b6d6d019ac8630a
+          path: .payload-sdk
+          persist-credentials: false
+      - name: Install compiler dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential binutils xxd
+      - name: Compile native payload and verify entry point
+        env:
+          PS4SDK: ${{ github.workspace }}/.payload-sdk
+        run: bash native-phantomhen/build.sh
+      - name: Verify host selection and offline integration
+        run: |
+          python3 build.py
+          node --test tests/hen-selection.integration.cjs
+          python3 -m unittest discover -s tests -p test_native_phantomhen.py -v
+      - name: Upload compiled payload and manifest
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: phantomhen-1352-${{ github.sha }}
+          path: native-phantomhen/artifacts/
+          if-no-files-found: error
+      - name: Retain binaries on the integration branch
+        if: github.ref == 'refs/heads/phantomhen-1352'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 native-phantomhen/retain_artifacts.py

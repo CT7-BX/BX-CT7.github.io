@@ -1,0 +1,11 @@
+{
+  "filename": "phantomhen-1352.bin",
+  "firmwares": [
+    "13.52"
+  ],
+  "size": 762048,
+  "sha256": "de57aeb8bc853c1b0cd46685fdfdddbdeea9be40d7d89fef1d77dad979b64262",
+  "physical_ps4_tested": false,
+  "sdk_revision": "fd4f7299d1da5f5601c164a02b6d6d019ac8630a",
+  "source_archive_sha256": "4c278f9aa0125891c80911c333b6e64bde9989bfeb844a93ec7401c02951f0c0"
+}

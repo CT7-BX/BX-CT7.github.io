@@ -78,6 +78,7 @@ test('published nexHEN and ELF loaders match the reviewed pinned bytes', () => {
 
 test('authorized PhantomHEN choices map to separate binaries only on declared firmware', () => {
   for (const [firmware, flavor, filename] of [
+    ['13.52', 'PhantomHEN1352', 'phantomhen-bx-1352.bin'],
     ['14.00', 'PhantomHENWebkit', 'phantomhen-webkit.bin'],
     ['14.02', 'PhantomHENWebkit', 'phantomhen-webkit.bin'],
     ['14.02', 'PhantomHENV3', 'phantomhen-v3-1402.bin']
@@ -97,6 +98,7 @@ test('authorized PhantomHEN choices map to separate binaries only on declared fi
 
 test('unsupported new selections and persisted PhantomHEN preferences are handled safely', () => {
   for (const [firmware, flavor] of [
+    ['13.53', 'PhantomHEN1352'], ['14.02', 'PhantomHEN1352'],
     ['14.00', 'PhantomHENV3'], ['13.52', 'PhantomHENWebkit'],
     ['14.01', 'PhantomHENWebkit'], ['14.03', 'PhantomHENV3']
   ]) {
@@ -118,7 +120,7 @@ test('external browser initialization displays PhantomHEN choices with disabled 
   const h = host();
   h.context.navigator.userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
   h.context.loadJbFlavor();
-  for (const flavor of ['PhantomHENV3', 'PhantomHENWebkit']) {
+  for (const flavor of ['PhantomHENV3', 'PhantomHENWebkit', 'PhantomHEN1352']) {
     assert.equal(h.visible[flavor + '-label-initial'], true);
     assert.equal(h.nodes['input[name="hen"][value="' + flavor + '"]'].disabled, true);
     assert.equal(h.nodes['input[name="hen2"][value="' + flavor + '"]'].disabled, true);
@@ -143,7 +145,7 @@ test('PhantomHEN packaged bytes and offline manifests match the authorized sourc
   const selectionHash = crypto.createHash('sha256')
     .update(fs.readFileSync('dist/includes/js/HENs.js')).digest('hex').slice(0, 16);
   assert.ok(html.includes('includes/js/HENs.js?bxv=' + selectionHash));
-  for (const id of ['PhantomHENV3', 'PhantomHENWebkit']) {
+  for (const id of ['PhantomHENV3', 'PhantomHENWebkit', 'PhantomHEN1352']) {
     assert.equal((html.match(new RegExp('value="' + id + '"', 'g')) || []).length, 2);
   }
   const h = host('14.02');
@@ -151,4 +153,15 @@ test('PhantomHEN packaged bytes and offline manifests match the authorized sourc
   h.context.saveJbFlavor('hen2', 'GoldHEN');
   assert.equal(h.user.currentJbFlavor, 'GoldHEN');
   assert.match(h.session.payload_path, /goldhen_/);
+});
+
+
+test('PhantomHEN 13.52 offline bytes match the compiled native manifest', () => {
+  const native = JSON.parse(fs.readFileSync('native-phantomhen/artifacts/manifest.json', 'utf8'));
+  const payload = fs.readFileSync('dist/includes/payloads/HEN/phantomhen-bx-1352.bin');
+  assert.equal(payload.length, native.size);
+  assert.equal(crypto.createHash('sha256').update(payload).digest('hex'), native.sha256);
+  const manifest = fs.readFileSync('dist/includes/caches/manifest/1302-1352.manifest', 'utf8');
+  assert.ok(manifest.split('\n').includes('../../../includes/payloads/HEN/phantomhen-bx-1352.bin'));
+  assert.ok(!fs.readFileSync('dist/includes/caches/manifest/1402.manifest', 'utf8').includes('phantomhen-bx-1352.bin'));
 });

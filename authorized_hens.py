@@ -1,6 +1,8 @@
 """Package author-authorized payloads using the host's existing selection path."""
 import json
 import re
+import hashlib
+from pathlib import Path
 
 from firmware_1402 import download_selected
 from runtime_patch import replace_required
@@ -26,14 +28,42 @@ COMPONENTS = [
 ]
 
 
+def native_component():
+    folder = Path(__file__).resolve().parent / 'native-phantomhen/artifacts'
+    payload = folder / 'phantomhen-1352.bin'
+    manifest = folder / 'manifest.json'
+    if not payload.is_file() or not manifest.is_file():
+        raise RuntimeError('Compile native-phantomhen/build.sh before packaging PhantomHEN 13.52')
+    data = payload.read_bytes()
+    metadata = json.loads(manifest.read_text(encoding='utf-8'))
+    if (metadata.get('filename') != payload.name or
+            metadata.get('firmwares') != ['13.52'] or
+            metadata.get('size') != len(data) or len(data) < 4096 or data[0] != 0xe9 or
+            metadata.get('sha256') != hashlib.sha256(data).hexdigest()):
+        raise ValueError('PhantomHEN 13.52 binary does not match its compiled manifest')
+    return {
+        'id': 'PhantomHEN1352', 'label': 'PhantomHEN 13.52 (BX build)',
+        'repository': 'CT7-BX/BX-CT7.github.io',
+        'source': 'native-phantomhen/artifacts/phantomhen-1352.bin',
+        'filename': 'phantomhen-bx-1352.bin', 'firmwares': ['13.52'],
+        'sha256': metadata['sha256'], 'size': len(data),
+        'physical_ps4_tested': False,
+    }
+
+
 def prepare(root):
+    native = native_component()
+    components = COMPONENTS + [native]
     for component in COMPONENTS:
         download_selected(root, component['repository'], component['revision'], {
             component['source']: (
                 'includes/payloads/HEN/' + component['filename'], component['blob'])
         })
+    target = root / 'includes/payloads/HEN' / native['filename']
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes((Path(__file__).resolve().parent / native['source']).read_bytes())
     metadata = {
-        'components': COMPONENTS,
+        'components': components,
         'verification': 'pinned_files_and_selection_only',
         'physical_ps4_tested': False,
         'authorization': 'Original-file author authorized inclusion in the BX-HEN project chat on 2026-11-29. This does not relicense third-party works.',
@@ -45,8 +75,9 @@ def prepare(root):
 
 
 def integrate(root):
+    components = json.loads((root / 'authorized-hens.json').read_text(encoding='utf-8'))['components']
     registry = {c['id']: {'filename': c['filename'], 'firmwares': c['firmwares']}
-                for c in COMPONENTS}
+                for c in components}
     path = root / 'includes/js/HENs.js'
     source = path.read_text(encoding='utf-8')
     source = '''var BX_AUTHORIZED_HENS = %s;
@@ -107,7 +138,7 @@ function bxUpdateAuthorizedHenChoices() {
             raise ValueError('HEN selector markup changed: ' + suffix)
         match = matches[0]
         labels = []
-        for component in COMPONENTS:
+        for component in components:
             label = match.group().replace('nexHEN', component['id'])
             label = re.sub(r'title="[^"]*"', '', label)
             label = re.sub(r'(<span\b[^>]*>)[\s\S]*?(</span>)',
@@ -118,10 +149,11 @@ function bxUpdateAuthorizedHenChoices() {
             labels.append(label)
         html = html[:match.end()] + '\n' + '\n'.join(labels) + html[match.end():]
     page.write_text(html, encoding='utf-8')
-    for firmware, manifest_name in [('14.00', '1400.manifest'), ('14.02', '1402.manifest')]:
+    for firmware, manifest_name in [('13.52', '1302-1352.manifest'),
+                                    ('14.00', '1400.manifest'), ('14.02', '1402.manifest')]:
         manifest = root / 'includes/caches/manifest' / manifest_name
         text = manifest.read_text(encoding='utf-8')
         entries = ['../../../authorized-hens.json'] + [
             '../../../includes/payloads/HEN/' + c['filename']
-            for c in COMPONENTS if firmware in c['firmwares']]
+            for c in components if firmware in c['firmwares']]
         manifest.write_text(text.replace('CACHE:', 'CACHE:\n' + '\n'.join(entries), 1), encoding='utf-8')

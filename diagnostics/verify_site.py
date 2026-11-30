@@ -236,6 +236,40 @@ def check_upstream_integrity():
 
 
 
+
+# These are Git blob identities of the five unchanged PRX files from the uploaded archive.
+NATIVE_PLUGIN_BLOBS = {
+    'plugin_bootloader.prx': '5b00321303ed9c1e4b5a05fde1ec58b023dccbbb',
+    'plugin_loader.prx': 'b2538ca39509b2be2565a58b54282c5db4963d62',
+    'plugin_mono.prx': '8fb87a2e5ec2fbfaca130aa7271966104ffccd53',
+    'plugin_server.prx': '9241ddff18913161ebff1ca6033667ab032b474a',
+    'plugin_shellcore.prx': 'b3a79f642d38a4e0e46c3045caec34cbec62c1b8',
+}
+
+
+def check_native_binary(rel, path):
+    """Inspect registered binaries as bytes; all other tracked files remain UTF-8 checked."""
+    name = rel.as_posix()
+    if name.startswith('native-phantomhen/installer/assets/prx/') and path.name in NATIVE_PLUGIN_BLOBS:
+        check(name == 'native-phantomhen/installer/assets/prx/' + path.name,
+              'Unexpected native plugin path')
+        raw = path.read_bytes()
+        blob = hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest()
+        check(blob == NATIVE_PLUGIN_BLOBS[path.name], 'Native plugin checksum mismatch: ' + name)
+        return True
+    if name == 'native-phantomhen/artifacts/phantomhen-1352.bin':
+        raw = path.read_bytes()
+        metadata = json.loads((path.parent / 'manifest.json').read_text(encoding='utf-8'))
+        check(metadata.get('filename') == path.name and metadata.get('firmwares') == ['13.52'],
+              'Invalid native payload firmware manifest')
+        check(len(raw) >= 4096 and raw[0] == 0xe9 and metadata.get('size') == len(raw),
+              'Invalid native payload entry or length')
+        check(metadata.get('sha256') == hashlib.sha256(raw).hexdigest(),
+              'Native payload checksum mismatch')
+        return True
+    return False
+
+
 def check_repository_sources():
     """Check every tracked text source without running application or payload code."""
     result = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, check=True, capture_output=True)
@@ -247,6 +281,8 @@ def check_repository_sources():
     for rel in sorted(set(files)):
         path = ROOT / rel
         if not path.is_file():
+            continue
+        if check_native_binary(rel, path):
             continue
         source = path.read_text(encoding='utf-8')
         if path.suffix == '.py':
