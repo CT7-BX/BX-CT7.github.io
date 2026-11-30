@@ -92,35 +92,59 @@ function bxAuthorizedHen(value) {
         ? BX_AUTHORIZED_HENS[value] : null;
 }
 
+function bxHenSupported(value) {
+    var fw = getPs4FwVersion();
+    if (!fw || !isFirmwareSupported(fw)) return false;
+    if (bxAuthorizedHen(value)) return bxAuthorizedHenSupported(value);
+    var number = parseFloat(fw);
+    if (value === 'GoldHEN') return number >= 5.05 && number <= 14.02;
+    if (value === 'PS4HEN') return fw === '4.55' || fw === '4.74' || (number >= 5.00 && number <= 14.02);
+    if (value === 'nexHEN') return number >= 5.05 && number <= 14.00;
+    return false;
+}
+
 function bxNormalizeHenSelection() {
     var current = user.currentJbFlavor;
-    if (current === 'GoldHEN' || current === 'PS4HEN' || current === 'nexHEN' || bxAuthorizedHenSupported(current)) return;
-    user.currentJbFlavor = DEFAULT_HEN;
-    storage.set('jailbreakFlavor', DEFAULT_HEN);
-    GoldHEN();
+    if (bxHenSupported(current)) return;
+    var fallback = bxHenSupported('GoldHEN') ? 'GoldHEN' : (bxHenSupported('PS4HEN') ? 'PS4HEN' : DEFAULT_HEN);
+    user.currentJbFlavor = fallback;
+    storage.set('jailbreakFlavor', fallback);
+    if (bxHenSupported(fallback)) {
+        if (fallback === 'PS4HEN') PS4HEN();
+        else GoldHEN();
+    } else if (storage.session.getString && storage.session.remove) {
+        var selected = storage.session.getString('payload_path', null);
+        if (selected && selected.indexOf(HEN_BASE_PATH) === 0) storage.session.remove('payload_path');
+    }
     var names = ['hen', 'hen2'];
     for (var i = 0; i < names.length; i++) {
-        if (bxAuthorizedHen(current)) {
+        if (bxAuthorizedHen(current) || current === 'GoldHEN' || current === 'PS4HEN' || current === 'nexHEN') {
             var previous = document.querySelector('input[name="' + names[i] + '"][value="' + current + '"]');
             if (previous) previous.checked = false;
         }
-        var selected = document.querySelector('input[name="' + names[i] + '"][value="' + DEFAULT_HEN + '"]');
-        if (selected) selected.checked = true;
+        var selectedInput = document.querySelector('input[name="' + names[i] + '"][value="' + fallback + '"]');
+        if (selectedInput) selectedInput.checked = true;
     }
 }
 
 function bxUpdateAuthorizedHenChoices() {
     bxNormalizeHenSelection();
+    var ids = ['GoldHEN', 'PS4HEN', 'nexHEN'];
     for (var id in BX_AUTHORIZED_HENS) {
-        if (!Object.prototype.hasOwnProperty.call(BX_AUTHORIZED_HENS, id)) continue;
-        var supported = bxAuthorizedHenSupported(id);
+        if (Object.prototype.hasOwnProperty.call(BX_AUTHORIZED_HENS, id)) ids.push(id);
+    }
+    for (var n = 0; n < ids.length; n++) {
+        var value = ids[n];
+        var supported = bxHenSupported(value);
         var names = ['hen', 'hen2'];
         for (var i = 0; i < names.length; i++) {
-            var input = document.querySelector('input[name="' + names[i] + '"][value="' + id + '"]');
+            var input = document.querySelector('input[name="' + names[i] + '"][value="' + value + '"]');
             if (input) input.disabled = !supported;
         }
-        toggleVisibility(id + '-label-initial', true);
-        toggleVisibility(id + '-label-exploit', true);
+        if (bxAuthorizedHen(value)) {
+            toggleVisibility(value + '-label-initial', true);
+            toggleVisibility(value + '-label-exploit', true);
+        }
     }
 }
 
@@ -128,14 +152,18 @@ function bxUpdateAuthorizedHenChoices() {
     path.write_text(source, encoding='utf-8')
     replace_required(root, 'includes/js/HENs.js', 'function chooseHEN() {', '''function chooseHEN() {
     bxNormalizeHenSelection();
+    if (!bxHenSupported(user.currentJbFlavor)) {
+        user.blockJailbreak = false;
+        alert('Este componente não declara suporte ao firmware atual.');
+        return false;
+    }
     var component = bxAuthorizedHen(user.currentJbFlavor);
     if (component) {
         storage.session.set('payload_path', HEN_BASE_PATH + component.filename);
         return;
     }''')
     replace_required(root, 'includes/js/HENs.js', 'function saveJbFlavor(name, value) {', '''function saveJbFlavor(name, value) {
-    if ((bxAuthorizedHen(value) && !bxAuthorizedHenSupported(value)) ||
-        (!bxAuthorizedHen(value) && value !== 'GoldHEN' && value !== 'PS4HEN' && value !== 'nexHEN')) {
+    if (!bxHenSupported(value)) {
         alert('Este componente não declara suporte ao firmware atual.');
         loadJbFlavor();
         return;
