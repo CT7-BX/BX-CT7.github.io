@@ -165,3 +165,21 @@ test('PhantomHEN 13.52 offline bytes match the compiled native manifest', () => 
   assert.ok(manifest.split('\n').includes('../../../includes/payloads/HEN/phantomhen-bx-1352.bin'));
   assert.ok(!fs.readFileSync('dist/includes/caches/manifest/1402.manifest', 'utf8').includes('phantomhen-bx-1352.bin'));
 });
+
+test('firmware changes reset an incompatible saved HEN and synchronize both selectors',()=>{
+ const h=host('13.52');h.context.saveJbFlavor('hen','PhantomHEN1352');
+ h.context.navigator.userAgent='Mozilla/5.0 (PlayStation 4/14.02) AppleWebKit/605.1.15';h.user.ps4Fw='14.02';
+ h.context.updateHenFlavorVisibility('14.02');
+ assert.equal(h.user.currentJbFlavor,'GoldHEN');assert.equal(h.local.jailbreakFlavor,'GoldHEN');assert.match(h.session.payload_path,/goldhen_/);
+ for(const name of ['hen','hen2']){
+  assert.equal(h.nodes['input[name="'+name+'"][value="PhantomHEN1352"]'].checked,false);
+  assert.equal(h.nodes['input[name="'+name+'"][value="GoldHEN"]'].checked,true);
+ }
+});
+test('damaged saved HEN preferences cannot resolve inherited registry properties',()=>{
+ for(const value of ['constructor','toString','__proto__','missing-profile']){
+  const h=host('13.52');h.user.currentJbFlavor=value;
+  assert.doesNotThrow(()=>h.context.loadJbFlavor());assert.equal(h.user.currentJbFlavor,'GoldHEN');
+  assert.match(h.session.payload_path,/goldhen_/);
+ }
+});

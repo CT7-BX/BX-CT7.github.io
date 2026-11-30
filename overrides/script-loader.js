@@ -3,19 +3,30 @@ var bxHostPendingScripts = {};
 function bxHostScriptFailure(error) {
     if (typeof window !== 'undefined' && window.bxHostRuntime) window.bxHostRuntime.fail(error);
 }
+function bxHostScriptStopped() {
+    if (typeof window === 'undefined' || !window.bxHostRuntime) return false;
+    var state = window.bxHostRuntime.state();
+    return state === 'failed' || state === 'interrupted';
+}
 function getScript(source,isModule,debug) {
+    if (bxHostScriptStopped()) return Promise.reject(Error('O carregamento foi interrompido porque o host falhou ou a página foi fechada.'));
     var key = String(source)+'|'+(isModule ? 'module' : 'classic');
     if (bxHostPendingScripts[key]) return bxHostPendingScripts[key];
     var promise = new Promise(function (resolve,reject) {
         var element = null, done = false, timer = null;
         function finish(ok,error) {
             if (done) return;
-            if (ok && typeof window !== 'undefined' && window.bxHostRuntime && window.bxHostRuntime.state() === 'interrupted') { ok = false; error = Error('O carregamento foi interrompido pela navegação.'); }
+            if (ok && bxHostScriptStopped()) {
+                ok = false; error = Error('O carregamento foi interrompido porque o host falhou ou a página foi fechada.');
+            }
             done = true;
             if (timer !== null) clearTimeout(timer);
             delete bxHostPendingScripts[key];
             if (ok) resolve();
-            else { bxHostScriptFailure(error); reject(error); }
+            else {
+                if (element && element.parentNode) element.parentNode.removeChild(element);
+                bxHostScriptFailure(error); reject(error);
+            }
         }
         try {
             if (typeof source !== 'string' || !source) throw Error('Caminho de script inválido.');
@@ -40,7 +51,9 @@ function loadScript(source,isModule,debug) {
         return new Promise(function (resolve,reject) {
             var tries = 0;
             function inspect() {
-                if (window.bxHostRuntime && window.bxHostRuntime.state() === 'interrupted') { reject(Error('A navegação interrompeu a espera do script.')); return; }
+                if (bxHostScriptStopped()) {
+                    reject(Error('O host falhou ou a navegação interrompeu a espera do script.')); return;
+                }
                 if (window.script_loaded >= 1) { resolve(); return; }
                 if (++tries >= 1200) { var error = Error('O script carregou, mas não sinalizou que está pronto.'); bxHostScriptFailure(error); reject(error); return; }
                 setTimeout(inspect,50);
