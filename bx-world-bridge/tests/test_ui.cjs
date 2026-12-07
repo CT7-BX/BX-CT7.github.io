@@ -34,7 +34,7 @@ async function runUITests(fs,vm,platform,root) {
       if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
-      if(route==='info')return json({ok:true,version:'1.0.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
+      if(route==='info')return json({ok:true,version:'2.0.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='fscheck')return json({ok:true,passed:true,stage:'complete',errno:0});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
@@ -113,6 +113,7 @@ async function runUITests(fs,vm,platform,root) {
   let pausedPosts=0;const pausedClient=new t.Client(key,{delay:async()=>{},fetch:async(path)=>{if(path.includes('/chunk/'))pausedPosts++;const value=path.includes('/job/')?{ok:true,found:false}:{ok:true,confirmed:0};return {ok:true,headers:{get:()=> 'application/json'},json:async()=>value};}});
   let paused=false;try{await pausedClient.install(model,'d'.repeat(32),body,{chunkBytes:4*1048576,fingerprint:'deadbeef',shouldPause:()=>true});}catch(e){paused=e.paused===true&&e.uncertain===true;}
   check(paused&&pausedPosts===0,'Pause preserves receipt context and does not send the next block');
+  const net=await new t.Client(key,{fetch:async()=>({ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true})})}).networkCheck();check(net.success===5&&net.samples.length===5,'Five network probes reported');
   const reduced=await t.Client.prototype.prepare.call({request:async()=>donor,progress:()=>{}},world,model,false,false,'original',true);
   const reducedZip=t.api.openZip(await reduced.body.arrayBuffer());check(reducedZip.entries.has('level.dat')&&!reducedZip.entries.has('sce_sys/param.sfo'),'Chunk archive omits redundant model metadata');
   return {checks,status:'passed',scope:'Queue, backup/restore, mobile export, recovery and diagnostic controller; no real PS4 execution'};

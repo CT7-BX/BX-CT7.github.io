@@ -6,7 +6,7 @@ let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
 let addonLibrary=[];
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'1.0.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'2.0.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -33,6 +33,9 @@ function pairControls(){
   $('pause-transfer').disabled=!uploadActive||pauseRequested;
   $('duplicate-world').disabled=busy||!client||!models.length;
   $('repair-report').disabled=busy||$('world').files.length!==1;
+  $('advanced-audit').disabled=busy||$('world').files.length!==1;
+  $('network-check').disabled=busy||!client;
+  $('hash-map').disabled=busy||$('world').files.length!==1;
   $('reorder-up').disabled=busy||!isolationItems.some(p=>p.action==='disable');$('reorder-down').disabled=$('reorder-up').disabled;
   $('library-add').disabled=busy||!$('addon-files').files.length;
   $('library-clear').disabled=busy||!addonLibrary.length;
@@ -79,6 +82,20 @@ function filterWorlds(){
 }
 $('world-search').addEventListener('input',()=>{filterWorlds();controls();});
 $('pause-transfer').addEventListener('click',()=>{if(uploadActive){pauseRequested=true;controls();status('Pausa solicitada. O bloco atual será confirmado antes de parar.');}});
+$('advanced-audit').addEventListener('click',async()=>{
+  if(busy||$('world').files.length!==1)return;controls(true);
+  try{const r=await Bridge.advancedAudit(await $('world').files[0].arrayBuffer(),message=>status(message));report.advancedAudit=r;status(r.count.textures+' PNGs examinados · '+r.count.duplicates+' texturas idênticas · '+r.count.particles+' arquivos de partículas · '+r.count.animations+' arquivos de animação · '+r.count.scriptPacks+' pacotes com scripts ou Script API. '+(r.limited?'Limite de diagnóstico atingido. ':'')+'\n'+r.suggestions.join('\n')+'\n'+r.scope);}
+  catch(e){recordError(e);}finally{controls(false);}
+});
+$('network-check').addEventListener('click',async()=>{
+  if(busy||!client)return;controls(true);status('Testando cinco consultas ao PS4…');
+  try{const r=await client.networkCheck();report.networkCheck=r;status(r.success+' de '+r.total+' consultas respondidas · latência HTTP mediana '+(r.medianMs===null?'indisponível':r.medianMs+' ms')+'. Não é teste de velocidade de upload.',r.success!==r.total);}catch(e){recordError(e);}finally{controls(false);}
+});
+$('hash-map').addEventListener('click',async()=>{
+  if(busy||$('world').files.length!==1)return;controls(true);
+  try{const f=$('world').files[0];if(!globalThis.crypto?.subtle)throw Error('SHA-256 indisponível nesta origem HTTP; use o CRC do diagnóstico.');if(f.size>64*1048576)throw Error('SHA-256 local limitado a 64 MiB nesta versão para evitar excesso de memória.');const hash=new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',await f.arrayBuffer()));const value=Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('');report.sourceHash={name:f.name,sha256:value};status('SHA-256 do arquivo original: '+value+' (não é verificação SHA-256 do console).');}
+  catch(e){recordError(e);}finally{controls(false);}
+});
 $('repair-report').addEventListener('click',async()=>{
   if(busy||$('world').files.length!==1)return;controls(true);
   try{const result=await Bridge.inspectRecovery(await $('world').files[0].arrayBuffer(),message=>status(message));report.recovery=result;
@@ -155,7 +172,7 @@ $('updates-check').addEventListener('click',async()=>{
     const controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
     const response=await fetch('https://api.github.com/repos/CT7-BX/BX-CT7.github.io/releases?per_page=100',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
     if(!response.ok)throw Error('GitHub indisponível: '+response.status);
-    const list=await response.json(),current=[1,0,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+    const list=await response.json(),current=[2,0,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
     if(!Array.isArray(list))throw Error('Resposta inválida.');
     const releases=list.flatMap(r=>{const m=/^bx-world-bridge-v(\d+)\.(\d+)\.(\d+)-experimental$/.exec(r?.tag_name||'');if(!m||r.draft||!/classic/i.test(r.name||'')||!r.assets?.some(a=>a.state==='uploaded'&&a.name==='BX-World-Bridge-'+m.slice(1).join('.')+'.pkg'))return [];return [m.slice(1).map(Number)];}).sort((a,b)=>compare(b,a));
     $('updates-result').textContent=!releases.length?'Nenhuma release Classic verificável na resposta.':compare(releases[0],current)>0?'Nova versão Classic '+releases[0].join('.')+' disponível. Abra o histórico de releases para baixar.':'Nenhuma versão Classic mais nova encontrada.';
@@ -170,7 +187,8 @@ async function importOne(input,name,fromBackup=false){
   const isolateLegacySky=!!$('isolate-sky')?.checked&&!fromBackup;
   const profile=fromBackup?'original':($('performance-profile').value||'original');
   const chunkBytes=$('transfer-mode').value==='legacy'?0:(report.console?.chunkBytes||0);
-  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile,!!chunkBytes);
+  const compact=$('transfer-mode').value==='compact'&&!!chunkBytes;
+  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile,!!chunkBytes,compact);
   const archiveCRC=chunkBytes?await Bridge.archiveFingerprint(packet.body):'';
   const fingerprint=chunkBytes?['chunk-v2',archiveCRC,packet.body.size,model,isolateLegacySky?'sky-safe':'original',profile].join(':'):Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original')+':'+profile;
   if(lastContext?.transport==='chunk'&&['pending','uncertain'].includes(lastContext.status)&&lastContext.fingerprint!==fingerprint)throw Error('Há um envio anterior sem confirmação. Selecione o mesmo mapa, modelo e perfil, ou descarte o envio temporário explicitamente.');
@@ -187,7 +205,7 @@ async function importOne(input,name,fromBackup=false){
   lastContext={id:job,fingerprint,status:'pending',transport:chunkBytes?'chunk':'legacy'};
   const saveContext=()=>{try{sessionStorage.setItem('bx-last-context',JSON.stringify(lastContext));if(chunkBytes){if(['pending','uncertain'].includes(lastContext.status))localStorage.setItem('bx-transfer-context',JSON.stringify(lastContext));else localStorage.removeItem('bx-transfer-context');}}catch{}};
   saveContext();
-  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,performance:packet.result.performance,status:'pending'});
+  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,performance:packet.result.performance,archiveBytes:packet.body.size,compressionReuse:compact,status:'pending'});
   try{
     pauseRequested=false;uploadActive=!!chunkBytes;controls(true);
     const result=await client.install(model,job,packet.body,{recoverOnly:recovery,chunkBytes,fingerprint:archiveCRC,shouldPause:()=>pauseRequested});
@@ -201,7 +219,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='1.0.0')throw new Error('Instale o PKG BX World Bridge 1.0.0 no PS4 para usar esta página.');
+    if(info.version!=='2.0.0')throw new Error('Instale o PKG BX World Bridge 2.0.0 no PS4 para usar esta página.');
     report.console=info;
     $('transfer-mode').disabled=!info.chunkBytes;
     $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';

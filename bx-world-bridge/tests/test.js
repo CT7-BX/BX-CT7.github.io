@@ -131,6 +131,16 @@ async function runBridgeTests(api, fs, folder) {
   const rrResult=api.reorderResource(rrAudit,addId,'up');check(rrResult[0].pack_id===addId,'Move independent pack ahead of independent neighbor');
   await rejects(()=>api.reorderResource(rrAudit,id,'up'),'limite');
   const recovery=await api.inspectRecovery(perf);check(recovery.count>0&&recovery.results.some(r=>r.file==='level.dat'&&r.status==='valid-metadata'),'Recovery report inspects metadata without editing database');
+  const originalCompressed=api.openZip(w),comp=new Map(),reuse=new Map();
+  for(const [name,e] of originalCompressed.entries){if(name.endsWith('/'))continue;const data=await e.read();comp.set(name,data);reuse.set(name,{entry:e,data});}
+  const compressed=api.openZip(await api.zipStore(comp,true,reuse).arrayBuffer());
+  for(const [name,data] of comp)check(Buffer.from(await compressed.entries.get(name).read()).equals(Buffer.from(data)),'Reused compressed entry round-trip '+name);
+  const missingMeta=new Map(f);missingMeta.set('level.dat_old',missingMeta.get('level.dat'));missingMeta.delete('level.dat');
+  const missingMetaZip=api.zipStore(missingMeta);
+  check((await api.inspectRecovery(missingMetaZip)).results.some(x=>x.file==='level.dat'&&x.status==='invalid'),'Missing primary metadata diagnosed');
+  const rescued=await api.prepareCopy(missingMetaZip,{recoverMetadata:true});check(rescued.recovery,'Missing primary recovered from valid old metadata');
+  const doubleTexture=new Map(f);doubleTexture.set('resource_packs/sky/textures/markers/copy.png',png);
+  const deep=await api.advancedAudit(api.zipStore(doubleTexture));check(deep.count.duplicates===1&&deep.duplicates.length===1,'Exact duplicate embedded texture detected without deleting it');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

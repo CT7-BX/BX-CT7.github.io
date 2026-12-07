@@ -120,3 +120,7 @@ Native whole-archive CRC32 verification before creating the save; authenticated 
 ## 1.0.0 Classic — Ultimate (experimental)
 
 Experimental 320 MiB input/backup cap with unchanged 512 MiB expanded cap; cooperative pause between acknowledged blocks, confirmed network metrics, legacy fallback. Installed world search, safe duplication with backup, optional pre-import donor backup, backup size overview, temporary add-on library, independent resource-pack order editor, read-only recovery report. GitHub release lookup CSP fixed. Not measured on PS4; no claim of free space checking, turbo throughput, actual chunk repair, inventory writes, scripted add-on compatibility, or support for other CUSAs. No automatic installation.
+
+## 2.0.0 Classic — Next Generation (experimental)
+
+Optional compact resumable upload reuses validated Deflate bytes of unchanged source entries, avoiding recompression and preserving bytes after extraction. Existing 4 MiB protocol and legacy fallback remain. Read-only exact texture duplicate and high-resolution audit, bounded HTTP latency checks, recovery of missing level.dat from valid level.dat_old, and optional browser SHA-256 for sources up to 64 MiB when WebCrypto is available. No server SHA-256, measured throughput, larger limits, automatic texture mutation, chunk/player repair or conversion claims. All 61 selected roadmap items remain tracked; only features documented here are delivered.

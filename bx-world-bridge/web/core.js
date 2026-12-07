@@ -56,7 +56,7 @@ const Bridge = (() => {
       ranges.push([offset,dataStart+packed]);
       if(path.endsWith('/')&&size)fail('Diretório ZIP contém dados inesperados.');
       if(method===0&&packed!==size)fail('Tamanho ZIP sem compressão inconsistente.');
-      entries.set(path,{path,size,read:async()=>{const data=bytes.subarray(dataStart,dataStart+packed);const out=method===0?data:await inflateRaw(data,size);if(out.length!==size||crc32(out)!==crc)fail('Falha de integridade no arquivo '+path);return out;}});
+      entries.set(path,{path,size,crc,method,packedData:bytes.subarray(dataStart,dataStart+packed),read:async()=>{const data=bytes.subarray(dataStart,dataStart+packed);const out=method===0?data:await inflateRaw(data,size);if(out.length!==size||crc32(out)!==crc)fail('Falha de integridade no arquivo '+path);return out;}});
       p+=46+nl+xl+cl;
     }
     if(p!==end)fail('Tamanho do índice ZIP inconsistente.');
@@ -64,15 +64,15 @@ const Bridge = (() => {
     for(const path of entries.keys()){const parts=path.split('/');if(path.endsWith('/')&&entries.has(path.slice(0,-1)))fail('Conflito de arquivo e diretório no ZIP.');for(let i=1;i<parts.length;i++)if(parts[i]&&entries.has(parts.slice(0,i).join('/')))fail('Conflito de arquivo e diretório no ZIP.');}
     return {entries,total};
   }
-  function zipStore(files, asBlob=false) {
+  function zipStore(files, asBlob=false, reuse=null) {
     const records=[], parts=[];let pos=0,total=0;
     if(files.size>12000)fail('Arquivos demais na saída.');
     for(const [path,data0] of files) {
-      pathOK(path);const name=enc.encode(path),data=u8(data0), crc=crc32(data);
+      pathOK(path);const name=enc.encode(path),data=u8(data0),prior=reuse?.get(path),canReuse=!!(prior&&prior.data===data0&&prior.entry.method===8&&prior.entry.packedData.length<data.length),crc=canReuse?prior.entry.crc:crc32(data),payload=canReuse?prior.entry.packedData:data,method=canReuse?8:0;
       if(name.length>65535||(total+=data.length)>LIMIT)fail('Pacote de saída acima do limite.');
-      const h=new Uint8Array(30+name.length),d=view(h);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint16(6,0x800,true);d.setUint16(12,33,true);d.setUint32(14,crc,true);d.setUint32(18,data.length,true);d.setUint32(22,data.length,true);d.setUint16(26,name.length,true);h.set(name,30);
-      const c=new Uint8Array(46+name.length),v=view(c);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint16(8,0x800,true);v.setUint16(14,33,true);v.setUint32(16,crc,true);v.setUint32(20,data.length,true);v.setUint32(24,data.length,true);v.setUint16(28,name.length,true);v.setUint32(42,pos,true);c.set(name,46);
-      parts.push(h,data);records.push(c);pos+=h.length+data.length;
+      const h=new Uint8Array(30+name.length),d=view(h);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint16(6,0x800,true);d.setUint16(8,method,true);d.setUint16(12,33,true);d.setUint32(14,crc,true);d.setUint32(18,payload.length,true);d.setUint32(22,data.length,true);d.setUint16(26,name.length,true);h.set(name,30);
+      const c=new Uint8Array(46+name.length),v=view(c);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint16(8,0x800,true);v.setUint16(10,method,true);v.setUint16(14,33,true);v.setUint32(16,crc,true);v.setUint32(20,payload.length,true);v.setUint32(24,data.length,true);v.setUint16(28,name.length,true);v.setUint32(42,pos,true);c.set(name,46);
+      parts.push(h,payload);records.push(c);pos+=h.length+payload.length;
     }
     const cd=records.reduce((s,r)=>s+r.length,0),end=new Uint8Array(22),d=view(end);d.setUint32(0,0x06054b50,true);d.setUint16(8,files.size,true);d.setUint16(10,files.size,true);d.setUint32(12,cd,true);d.setUint32(16,pos,true);
     if(asBlob)return new Blob([...parts,...records,end],{type:'application/zip'});
@@ -97,6 +97,7 @@ const Bridge = (() => {
   const version = m => {const v=m.lastOpenedWithVersion;if(!Array.isArray(v)||v.length<3||!v.every(x=>Number.isInteger(x)&&x>=0))fail('Não foi possível comparar as versões dos mundos. Abra e salve ambos nos jogos de origem.');return v.slice(0,3);};
   const compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i]?1:-1;return 0;};
   const ignored=p=>p.startsWith('__MACOSX/')||p.split('/').some(s=>s==='.DS_Store'||s.startsWith('._'));
+  function recoverableRoot(zip){const roots=new Set();for(const p of zip.entries.keys())if(!ignored(p)&&/(^|\/)level\.dat(?:_old)?$/.test(p)){const root=p.slice(0,p.lastIndexOf('/')+1);if([...zip.entries.keys()].some(n=>n.startsWith(root+'db/')&&!n.endsWith('/')))roots.add(root);}if(roots.size!==1)fail('Selecione um único mundo com level.dat ou level.dat_old e pasta db/.');return [...roots][0];}
   function worldRoot(zip){const roots=[...zip.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)level\.dat$/.test(p)).map(p=>p.slice(0,-9)).filter(root=>[...zip.entries.keys()].some(p=>p.startsWith(root+'db/')&&!p.endsWith('/')));if(roots.length!==1)fail('Selecione um único mundo Bedrock com level.dat e pasta db/.');return roots[0];}
   // Analyze embedded pack metadata without executing scripts or altering source files.
   async function auditPacks(world,root) {
@@ -242,6 +243,7 @@ const Bridge = (() => {
     const min=wm.meta.MinimumCompatibleClientVersion||wm.meta.minimumCompatibleClientVersion;
     if(Array.isArray(min)&&min.length>=3&&compare(min,sv)>0)fail('O mapa exige uma versão de Minecraft superior à do modelo.');
     const {files,warnings,tables,stats}=await scanWorld(world,root,wm,onProgress,options,true);
+    const reuse=new Map();if(options.reuseCompression)for(const [rel,data] of files){const entry=world.entries.get(root+rel);if(entry?.method===8&&entry.size===data.length)reuse.set(rel,{entry,data});}
     const addons=await auditPacks(world,root);warnings.push(...addons.issues);
     const performance=performanceReport(stats,addons,wm),profile=options.fromConsoleBackup?'original':performanceProfile(options.performanceProfile);performance.profile=profile;
     const ids=new Set(!options.fromConsoleBackup&&(options.isolateLegacySky||profile!=='original')?addons.candidates:[]);
@@ -249,7 +251,7 @@ const Bridge = (() => {
     if(ids.size){const list=addons.refs.resource.filter(r=>!ids.has(String(r?.pack_id).toLowerCase()));files.set('world_resource_packs.json',enc.encode(JSON.stringify(list)));addons.disabled=addons.packs.filter(p=>ids.has(p.id)).map(p=>p.name);warnings.push('Pacotes de recursos isolados na nova cópia: '+addons.disabled.join(', '));}
     tuneSimulation(files,profile,performance,warnings);
     for(const [path,entry] of save.entries)if(path.startsWith(prefix+'sce_sys/')&&!path.endsWith('/')&&!ignored(path))files.set(path.slice(prefix.length),await entry.read());
-    return {files,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons,performance};
+    return {files,reuse,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons,performance};
   }
   // All transformations are on an independent map copy, not the live save.
   const packUUID=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x);
@@ -343,7 +345,8 @@ const Bridge = (() => {
     [refs[at],refs[target]]=[refs[target],refs[at]];return refs;
   }
   async function inspectRecovery(input,onProgress=()=>{}){
-    const zip=openZip(input),root=worldRoot(zip),results=[];let count=0,bytes=0,bad=0;
+    const zip=openZip(input),root=recoverableRoot(zip),results=[];let count=0,bytes=0,bad=0;
+    if(!zip.entries.has(root+'level.dat')){bad++;results.push({file:'level.dat',status:'invalid',reason:'Ausente; procure level.dat_old válido antes de criar uma cópia.'});}
     for(const [path,entry] of zip.entries){
       if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;
       const rel=path.slice(root.length);count++;bytes+=entry.size;
@@ -359,13 +362,31 @@ const Bridge = (() => {
     catch(e){bad++;results.push({file:'db/CURRENT',status:'invalid',reason:e.message});}
     return {count,bytes,bad,results,scope:'CRC ZIP, metadados e blocos de índice LevelDB. Não verifica registros internos de chunks ou jogadores.'};
   }
+  async function advancedAudit(input,onProgress=()=>{}){
+    const zip=openZip(input),root=recoverableRoot(zip),audit=await auditPacks(zip,root),enabled=new Set(audit.packs.filter(p=>p.enabled&&p.kind==='resource').map(p=>p.folder));
+    const seen=new Map(),duplicates=[],sizes=[],count={textures:0,duplicates:0,bytes:0,particles:0,animations:0,scriptPacks:0};let checked=0,limited=false;
+    for(const p of audit.packs)if(p.modules.includes('script')||p.dependencies.some(d=>d?.module_name))count.scriptPacks++;
+    for(const [path,entry] of zip.entries){
+      if(!path.startsWith(root))continue;const rel=path.slice(root.length),folder=/^resource_packs\/[^/]+/.exec(rel)?.[0];if(!enabled.has(folder))continue;
+      if(/\/particles\/.+\.json$/i.test(rel))count.particles++;
+      if(/\/(?:animations|animation_controllers)\/.+\.json$/i.test(rel))count.animations++;
+      if(!/\/textures\/.+\.png$/i.test(rel))continue;
+      if(checked>=1000||count.bytes+entry.size>64*1048576){limited=true;continue;}
+      checked++;count.bytes+=entry.size;const data=await entry.read(),tex=textureHeader(data);if(!tex)continue;count.textures++;
+      if(tex.rgbaBytes>=4*1048576){sizes.push({path:rel,width:tex.width,height:tex.height,rgbaBytes:tex.rgbaBytes});sizes.sort((a,b)=>b.rgbaBytes-a.rgbaBytes);if(sizes.length>20)sizes.pop();}
+      const key=entry.size+':'+crc32(data),previous=seen.get(key);if(previous){const other=await previous.entry.read();if(other.length===data.length&&other.every((v,i)=>v===data[i])){count.duplicates++;if(duplicates.length<30)duplicates.push({first:previous.rel,second:rel,bytes:data.length});}}else seen.set(key,{entry,rel});
+      if(checked%64===0)onProgress('Analisando '+checked+' texturas…');
+    }
+    const suggestions=[];if(audit.candidates.length)suggestions.push('Teste uma cópia sem shaders de céu legados.');if(sizes.length)suggestions.push('Revise as texturas maiores; não redimensione atlas, animações ou cubemaps automaticamente.');if(count.duplicates)suggestions.push('Texturas idênticas detectadas: preserve caminhos e referências até testar.');if(count.scriptPacks)suggestions.push('Pacotes com Script API exigem validação no console.');if(audit.uncertain)suggestions.push('Complete os manifestos e dependências antes de modificar pacotes.');
+    return {count,duplicates,largest:sizes,limited,suggestions,textureReferences:audit.textureReferences,scope:'Pacotes gráficos incorporados e ativos, até 1000 PNGs e 64 MiB examinados. Sem medir FPS, entidades ou chunks.'};
+  }
   function worldSearch(models,query){
     const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const q=norm(query).trim();return models.filter(m=>!q||norm(m.name).includes(q)||norm(m.saveId||m.id).includes(q));
   }
   async function prepareCopy(input,options={},onProgress=()=>{}){
-    const world=openZip(input),root=worldRoot(world),key=root+'level.dat',entry=world.entries.get(key);
-    let wm,recovery=false;try{wm=levelMeta(await entry.read());version(wm.meta);}catch(e){
+    const world=openZip(input),root=options.recoverMetadata?recoverableRoot(world):worldRoot(world),key=root+'level.dat',entry=world.entries.get(key);
+    let wm,recovery=false;try{if(!entry)fail('level.dat ausente.');wm=levelMeta(await entry.read());version(wm.meta);}catch(e){
       if(!options.recoverMetadata)throw e;const old=world.entries.get(root+'level.dat_old');
       if(!old)fail('Não existe level.dat_old válido para tentar recuperação.');
       const data=await old.read();wm=levelMeta(data);version(wm.meta);
@@ -408,7 +429,7 @@ const Bridge = (() => {
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'1.0.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'2.0.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -422,6 +443,6 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

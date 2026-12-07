@@ -1,26 +1,28 @@
 {
-  "version": "1.0.0",
-  "base": "0.9.0-classic",
+  "version": "2.0.0",
+  "base": "1.0.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "limits": {
     "inputMiB": 320,
     "expandedMiB": 512
   },
-  "scope": [
-    "pause",
-    "transfer metrics",
-    "world filtering",
-    "duplication and optional backup",
-    "pack order",
-    "temporary addon library",
-    "read-only recovery report"
+  "implemented": [
+    "optional original deflate reuse",
+    "bounded exact duplicate texture audit",
+    "HTTP latency probes",
+    "missing metadata recovery",
+    "optional local SHA-256",
+    "blob image CSP"
   ],
-  "notImplemented": [
-    "free disk check",
-    "inventory edits",
-    "chunk repair",
-    "other CUSAs",
-    "measured turbo"
+  "pending": [
+    "adaptive chunks",
+    "large streaming maps",
+    "free storage check",
+    "automatic texture resizer",
+    "chunk/player editor",
+    "cross-platform conversion",
+    "game patch",
+    "automatic PKG update"
   ]
 }

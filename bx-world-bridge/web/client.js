@@ -30,14 +30,14 @@ class BXClient {
       return new Uint8Array(await response.arrayBuffer());
     } catch(e) {if(e.name==='AbortError')throw new Error('Tempo limite ao consultar o PS4. Confira a rede e o aplicativo aberto.');throw e;} finally {clearTimeout(timer);}
   }
-  async prepare(input,model,fromBackup=false,isolateLegacySky=false,performanceProfile='original',chunkMode=false) {
+  async prepare(input,model,fromBackup=false,isolateLegacySky=false,performanceProfile='original',chunkMode=false,compact=false) {
     this.progress({status:'preparing',message:'Lendo o modelo diretamente do PS4…'});
     const template=await this.request('template/'+encodeURIComponent(model),{timeout:180000});
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
-    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile});
+    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile,reuseCompression:compact&&chunkMode});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));
     const files=chunkMode?new Map([...result.files].filter(([path])=>!path.startsWith('sce_sys/'))):result.files;
-    return {result,body:Bridge.zipStore(files,true)};
+    const body=Bridge.zipStore(files,true,compact&&chunkMode?result.reuse:null);return {result,body};
   }
   terminal(record){return ['complete','error','interrupted'].includes(record?.status);}
   checked(record) {
@@ -73,6 +73,7 @@ class BXClient {
       xhr.send(bytes);
     });
   }
+  async networkCheck(){const samples=[];for(let i=0;i<5;i++){const start=Date.now();try{await this.request('info',{timeout:5000});samples.push(Date.now()-start);}catch{samples.push(null);}}const good=samples.filter(v=>v!==null).sort((a,b)=>a-b);return {samples,success:good.length,total:5,medianMs:good.length?good[Math.floor(good.length/2)]:null};}
   async staged(){return await this.request('transfer-status',{timeout:20000});}
   async uploadChunks(model,id,bytes,options){
     const size=options.chunkBytes,fp=options.fingerprint||await Bridge.archiveFingerprint(bytes);

@@ -1,3 +1,14 @@
+# BX World Bridge 2.0.0 Classic — Next Generation (experimental)
+
+- Optional reuse of original Deflate compression during resumable upload.
+- Advanced bounded texture audit and exact duplicate detection.
+- Five-request HTTP connectivity test.
+- Recovery when primary metadata is missing.
+- Optional local SHA-256 in compatible secure origins, up to 64 MiB.
+- Fix blob image CSP for PNG utility.
+
+Physical PS4 validation pending; no measured performance gain. Original limits and legacy fallback preserved.
+
 # BX World Bridge 1.0.0 Classic — Ultimate (experimental)
 
 - Experimental 320 MiB input/backup limit, still 512 MiB expanded.
