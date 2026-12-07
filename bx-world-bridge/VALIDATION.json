@@ -1,14 +1,15 @@
 {
-  "version": "0.8.0",
+  "version": "0.8.1",
   "performance": "PNG header estimates and optional profiles",
   "addons": "Manifest v2 diagnostics from standalone and bundled packs",
-  "editor": "World name only, exported as a separate .mcworld",
+  "editor": "Typed world metadata edits exported as a separate .mcworld",
   "build": "pending CI",
-  "ps4_execution": "not tested",
+  "ps4_execution": "13.52 startup and browser connection pending",
   "fps": "not measured",
   "limits": {
     "inputMiB": 256,
     "expandedMiB": 512,
     "templateMiB": 32
-  }
+  },
+  "transport": "Legacy single archive; chunk capability disabled"
 }

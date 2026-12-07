@@ -1,4 +1,4 @@
-# BX World Bridge 0.8.0
+# BX World Bridge 0.8.1
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -64,7 +64,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.80. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.81. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 
@@ -106,3 +106,7 @@ O editor prepara uma cópia .mcworld com prévia. Pode alterar campos NBT conhec
 As importações usam blocos de 1 MiB com confirmação de posição e registro de instalação separado. Reescolher o mesmo arquivo e modelo na mesma aba permite retomar um envio. A área parcial aceita uma operação por vez e é descartada ao reiniciar o receptor ou após 15 minutos de inatividade, na próxima consulta de transferência. Os backups usados pela restauração, exportação e duplicação são lidos em blocos com novas tentativas. Os limites de tamanho continuam válidos e a preparação do ZIP ainda usa a memória do navegador.
 
 A fila pode guardar um backup do mundo de referência antes da importação. A duplicação faz backup e importa em um novo save. A consulta de atualização acessa a API pública do GitHub quando acionada.
+
+## 0.8.1 — compatibilidade de abertura
+
+A versão de diagnóstico volta ao transporte em arquivo único, carrega a lista de saves só ao conectar pelo navegador e faz as consultas iniciais em sequência. A tela do console verifica se há um endereço de rede. Os recursos de edição local permanecem disponíveis. Esta versão precisa ser validada no PS4 13.52 para confirmar o comportamento após o relato de CE-34878-0.

@@ -1,9 +1,9 @@
-# BX World Bridge 0.8.0 experimental
+# BX World Bridge 0.8.1 experimental
 
-- Edição de nome, dificuldade, modo de jogo, ponto de nascimento e regras selecionadas em uma cópia, com prévia.
-- Aplicação de .mcpack e .mcaddon v2 com checagem de dependências. Ativação e desativação por UUID.
-- Recuperação de metadados via level.dat_old e diagnóstico de arquivos de texturas, partículas, animações e controladores.
-- Envio em blocos com retomada na mesma aba, leitura de backups em blocos, backup opcional da referência e duplicação.
-- Consulta de versões publicadas no GitHub.
+Versão de compatibilidade em resposta a CE-34878-0 ao iniciar a 0.8.0 em um PS4 com firmware 13.52.
 
-A recuperação não repara o banco de chunks. O desempenho e o carregamento dos mundos e complementos precisam de validação no PS4 físico.
+- Restaura o transporte em arquivo único e mantém o editor local.
+- Adia a leitura da lista de saves até a conexão e faz as consultas iniciais em sequência.
+- Exibe uma mensagem se o PS4 estiver sem endereço de rede.
+
+Os testes automatizados não reproduzem a execução no PS4. A causa exata do travamento e a correção física permanecem a confirmar.

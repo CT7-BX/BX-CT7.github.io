@@ -37,20 +37,12 @@
 #define BX_MAX_FILES 12000
 #define BX_MAX_TEMPLATE (32ULL*1024*1024)
 #define BX_MAX_PAIRS 8
-#define BX_CHUNK_BYTES (1024*1024)
-#define BX_CHUNK_IDLE 900
 static pthread_mutex_t bx_pair_lock=PTHREAD_MUTEX_INITIALIZER;
 static char bx_pair_dir[256];
 static pthread_mutex_t bx_lock=PTHREAD_MUTEX_INITIALIZER;
 static save_entry_t* bx_models[512];
 static size_t bx_count;
 static char bx_key[33];
-/* Guarded by bx_lock. One bounded upload may be staged at a time. */
-static struct {
-    char id[33],model[32];
-    uint64_t total,offset;
-    time_t touched;
-} bx_transfer;
 static list_t* bx_owned_list;
 extern int get_firmware_version(void);
 
@@ -469,7 +461,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.8.0\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.8.1\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -499,126 +491,6 @@ done:
     snprintf(json,sizeof(json),"{\"ok\":true,\"passed\":%s,\"stage\":\"%s\",\"errno\":%d}",passed?"true":"false",stage,code);
     return reply(res,json,".json");
 }
-static void clear_transfer(void)
-{
-    if(!bx_transfer.id[0])return;
-    char path[300];
-    snprintf(path,sizeof(path),BX_ROOT "jobs/%s/",bx_transfer.id);
-    remove_job(path,0);
-    rmdir(path);
-    memset(&bx_transfer,0,sizeof(bx_transfer));
-}
-
-static int chunk_reply(web_request_t* req,web_response_t* res,const char* route)
-{
-    char model[32]={0},id[33]={0},extra;
-    unsigned long long total,at;
-    if(sscanf(route,"chunk/%31[^/]/%32[0-9a-f]/%10llu/%10llu%c",model,id,&total,&at,&extra)!=4
-        ||!bx_id_valid(id)||!total||total>BX_MAX_ZIP||at>total)
-        return error_reply(res,"Bloco invalido.");
-    if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"Console ocupado.");
-    const char* error=NULL;
-    int created=0;
-    char folder[256],path[300],json[160];
-    snprintf(folder,sizeof(folder),BX_ROOT "jobs/%s/",id);
-    snprintf(path,sizeof(path),"%supload.zip",folder);
-    bx_record record;
-    const time_t now=time(NULL);
-    if(bx_transfer.id[0]&&now>bx_transfer.touched&&difftime(now,bx_transfer.touched)>BX_CHUNK_IDLE)
-        clear_transfer();
-    if(!model_by_id(model)||bx_state_get(id,&record)){
-        error="Operacao ja registrada ou modelo ausente.";goto done;
-    }
-    if(bx_transfer.id[0]&&(strcmp(id,bx_transfer.id)||strcmp(model,bx_transfer.model)||total!=bx_transfer.total)){
-        error="Outro envio em blocos esta aguardando retomada.";goto done;
-    }
-    if(req->method==WEB_METHOD_GET)goto done;
-    if(req->method!=WEB_METHOD_POST||req->content_length<=0||req->content_length>BX_CHUNK_BYTES){
-        error="Tamanho do bloco invalido.";goto done;
-    }
-    if(at!=bx_transfer.offset)goto done;
-    if((uint64_t)req->content_length>total-at){
-        error="Bloco acima do tamanho declarado.";goto done;
-    }
-    size_t length=(size_t)req->content_length,got=0;
-    unsigned char* buf=malloc(length);
-    if(!buf){error="Memoria insuficiente para receber o bloco.";goto done;}
-    while(got<length){
-        int n=web_body_read(req,buf+got,length-got);
-        if(n<=0||(size_t)n>length-got)break;
-        got+=(size_t)n;
-    }
-    if(got!=length){free(buf);error="Bloco incompleto; tente novamente.";goto done;}
-    if(!bx_transfer.id[0]){
-        if(mkdirs(path)<0){free(buf);error="Falha ao preparar temporarios.";goto done;}
-        snprintf(bx_transfer.id,sizeof(bx_transfer.id),"%s",id);
-        snprintf(bx_transfer.model,sizeof(bx_transfer.model),"%s",model);
-        bx_transfer.total=total;
-        created=1;
-    }
-    int fd=open(path,O_WRONLY|O_NOFOLLOW|(created?(O_CREAT|O_EXCL):0),0600);
-    int ok=fd>=0&&lseek(fd,(off_t)at,SEEK_SET)==(off_t)at;
-    if(ok){
-        size_t written=0;
-        while(written<length){
-            ssize_t n=write(fd,buf+written,length-written);
-            if(n<=0){ok=0;break;}
-            written+=(size_t)n;
-        }
-        if(ok&&fsync(fd))ok=0;
-    }
-    free(buf);
-    if(!ok){
-        if(fd<0||ftruncate(fd,(off_t)at)||fsync(fd))clear_transfer();
-        error="Falha ao salvar o bloco. Confira o espaco livre.";
-    }
-    if(fd>=0&&close(fd)&&ok){clear_transfer();ok=0;error="Falha ao fechar o bloco.";}
-    if(ok)bx_transfer.offset+=length;
-done:
-    if(!error&&bx_transfer.id[0])bx_transfer.touched=now;
-    snprintf(json,sizeof(json),"{\"ok\":true,\"offset\":%llu}",(unsigned long long)bx_transfer.offset);
-    pthread_mutex_unlock(&bx_lock);
-    return error?error_reply(res,error):reply(res,json,".json");
-}
-
-static int backup_chunk_reply(web_response_t* res,const char* route)
-{
-    char id[33]={0},path[320],extra,json[128];
-    unsigned long long at=0;
-    int size_only=!strncmp(route,"backup-size/",12);
-    if(size_only){
-        if(!bx_id_valid(route+12))return error_reply(res,"Backup invalido.");
-        memcpy(id,route+12,sizeof(id));
-    }else if(sscanf(route,"backup-part/%32[0-9a-f]/%10llu%c",id,&at,&extra)!=2||!bx_id_valid(id)){
-        return error_reply(res,"Bloco de backup invalido.");
-    }
-    if(!backup_path(path,sizeof(path),id,".zip"))return error_reply(res,"Backup invalido.");
-    int fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
-    if(fd<0)return error_reply(res,"Backup nao encontrado.");
-    struct stat st;
-    if(fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_size<=0||(uint64_t)st.st_size>BX_MAX_INPUT||at>=(uint64_t)st.st_size){
-        close(fd);return error_reply(res,"Backup fora dos limites.");
-    }
-    if(size_only){
-        close(fd);
-        snprintf(json,sizeof(json),"{\"ok\":true,\"bytes\":%llu}",(unsigned long long)st.st_size);
-        return reply(res,json,".json");
-    }
-    size_t length=(uint64_t)st.st_size-at>BX_CHUNK_BYTES?BX_CHUNK_BYTES:(size_t)((uint64_t)st.st_size-at);
-    char* bytes=malloc(length);
-    size_t got=0;
-    if(bytes&&lseek(fd,(off_t)at,SEEK_SET)==(off_t)at){
-        while(got<length){
-            ssize_t n=read(fd,bytes+got,length-got);
-            if(n<=0)break;
-            got+=(size_t)n;
-        }
-    }
-    close(fd);
-    if(got!=length){free(bytes);return error_reply(res,"Falha ao ler bloco do backup.");}
-    res->data=bytes;res->size=length;strcpy(res->type,".zip");return 1;
-}
-
 static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
 {
     (void)unused;
@@ -652,20 +524,11 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         return ok?reply(res,"{\"ok\":true}",".json"):error_reply(res,"Use o codigo atual do PS4 para revogar os dispositivos.");
     }
     pthread_mutex_unlock(&bx_pair_lock);
-    if(!strncmp(route,"chunk/",6))return chunk_reply(req,res,route);
-    if(req->method==WEB_METHOD_POST&&!strncmp(route,"discard/",8)&&bx_id_valid(route+8)){
-        if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"Console ocupado.");
-        bx_record record;
-        int registered=bx_state_get(route+8,&record);
-        if(!registered&&!strcmp(route+8,bx_transfer.id))clear_transfer();
-        pthread_mutex_unlock(&bx_lock);
-        return registered?error_reply(res,"A gravacao ja tem registro. Consulte o historico."):reply(res,"{\"ok\":true}",".json");
-    }
     if(req->method==WEB_METHOD_GET){
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.8.0\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu,\"chunkBytes\":1048576}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.8.1\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"fscheck")){
@@ -674,7 +537,6 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         }
         if(!strcmp(route,"history"))return history_reply(res);
         if(!strcmp(route,"backups"))return backups_reply(res);
-        if(!strncmp(route,"backup-size/",12)||!strncmp(route,"backup-part/",12))return backup_chunk_reply(res,route);
         if(!strncmp(route,"job/",4)&&bx_id_valid(route+4)){
             bx_record r;if(bx_state_get(route+4,&r))return record_reply(res,&r);
             return reply(res,"{\"ok\":true,\"found\":false}",".json");
@@ -691,8 +553,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     char op[16]={0},model_id[32]={0},id[33]={0},extra;
     int parts=sscanf(route,"%15[^/]/%31[^/]/%32[0-9a-f]%c",op,model_id,id,&extra);
     if(parts<2||parts==4)return error_reply(res,"Operacao invalida.");
-    int staged=!strcmp(op,"commit");
-    int is_import=(!strcmp(op,"import")||staged)&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
+    int is_import=!strcmp(op,"import")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
     int is_backup=!strcmp(op,"backup")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
     int is_template=!strcmp(op,"template")&&req->method==WEB_METHOD_GET&&parts==2&&!strchr(strchr(route,'/')+1,'/');
     if(!is_import&&!is_backup&&!is_template)return error_reply(res,"Operacao invalida.");
@@ -707,13 +568,6 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         if(create_backup(model,id)){char json[160];snprintf(json,sizeof(json),"{\"ok\":true,\"backupId\":\"%s\"}",id);answer=reply(res,json,".json");}
         else answer=error_reply(res,"Falha no backup. Limites: 256 MiB compactados e 512 MiB expandidos.");
         goto unlock;
-    }
-    if(is_import){
-        int same=!strcmp(id,bx_transfer.id);
-        if((staged&&(!same||strcmp(model_id,bx_transfer.model)||bx_transfer.offset!=bx_transfer.total))
-            ||(!staged&&same)){
-            answer=error_reply(res,"Envio em blocos nao confirmado.");goto unlock;
-        }
     }
     char nonce[33],job[256],upload[300],stage[300],modelzip[300];
     if(is_import){int start=bx_state_begin(id,model_id);if(start!=1){bx_record r;answer=start==2&&bx_state_get(id,&r)?record_reply(res,&r):error_reply(res,"Nao foi possivel registrar a operacao.");goto unlock;}snprintf(nonce,sizeof(nonce),"%s",id);}
@@ -739,8 +593,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         goto cleanup;
     }
     uint64_t total=0;
-    uint64_t received=staged?bx_transfer.total:req->content_length>0?(uint64_t)req->content_length:0;
-    if(!bx_state_update(BX_RECEIVING,0,received,NULL,NULL)||(!staged&&!receive_zip(req,upload))){
+    if(!bx_state_update(BX_RECEIVING,0,req->content_length>0?(uint64_t)req->content_length:0,NULL,NULL)||!receive_zip(req,upload)){
         answer=import_error(res,id,"Envio incompleto ou limite de tamanho excedido.");goto cleanup;
     }
     if(!bx_state_update(BX_VALIDATING,0,0,NULL,NULL)||!extract_checked(upload,stage,&total,1)){
@@ -771,7 +624,6 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     }
     bx_record complete;answer=bx_state_get(id,&complete)?record_reply(res,&complete):error_reply(res,"Falha ao confirmar o resultado.");
 cleanup:
-    if(staged)memset(&bx_transfer,0,sizeof(bx_transfer));
     remove_job(job,0);rmdir(job);
 unlock:
     pthread_mutex_unlock(&bx_lock);return answer;
@@ -797,9 +649,15 @@ void bx_world_open(list_t* saves)
     if(mkdirs(bx_pair_dir)<0){bx_pair_dir[0]=0;}
     clean_interrupted_staging();
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
-    OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
+    OrbisNetCtlInfo info;
+    memset(&info,0,sizeof(info));
+    if(sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info)<0||!info.ip_address[0]){
+        memset(bx_key,0,sizeof(bx_key));
+        show_message("BX World Bridge: PS4 sem endereco de rede. Conecte o console a rede local e abra o BX novamente.");
+        return;
+    }
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.8.0 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.8.1 - experimental\n\nNo celular, abra:\nhttp://%.15s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }

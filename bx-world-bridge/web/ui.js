@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',renamedURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.8.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.8.1',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
 let savedPair=null;
@@ -60,7 +60,9 @@ function options(id,items,label){
   if(items.some(item=>String(item.id)===current))$(id).value=current;
 }
 async function lists(){
-  const [worlds,stored,history]=await Promise.all([client.request('worlds'),client.request('backups'),client.request('history')]);
+  const worlds=await client.request('worlds');
+  const stored=await client.request('backups');
+  const history=await client.request('history');
   models=worlds.worlds;backups=stored.backups.sort((a,b)=>b.created-a.created);
   options('model',models,w=>w.name+' · '+w.saveId);
   options('backups',backups,b=>new Date(b.created*1000).toLocaleString()+' · '+(b.bytes/1048576).toFixed(1)+' MiB · '+b.id.slice(0,8));
@@ -106,7 +108,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.8.0')throw new Error('Instale o PKG BX World Bridge 0.8.0 no PS4 para usar esta página.');
+    if(info.version!=='0.8.1')throw new Error('Instale o PKG BX World Bridge 0.8.1 no PS4 para usar esta página.');
     client.chunkBytes=info.chunkBytes===1048576?info.chunkBytes:0;
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
