@@ -114,13 +114,14 @@ const Bridge = (() => {
         if(!m||!m.header||!uuid(m.header.uuid)||!ver(m.header.version)||!Array.isArray(m.modules)||!m.modules.length)throw Error('manifesto ausente ou inválido');
         const id=m.header.uuid.toLowerCase(),modules=m.modules.map(x=>x?.type),deps=Array.isArray(m.dependencies)?m.dependencies:[];
         const modulesValid=m.modules.every(x=>x&&uuid(x.uuid)&&ver(x.version));
+        const dependenciesValid=(m.dependencies===undefined||Array.isArray(m.dependencies))&&deps.every(d=>d&&((uuid(d.uuid)&&ver(d.version))||(typeof d.module_name==='string'&&(typeof d.version==='string'||ver(d.version)))));
         if(!modulesValid)issues.push(folder+': módulo com UUID ou versão inválida');
         const legacy=content.some(n=>/^shaders\/(?:glsl|hlsl)\//i.test(n));
         const sky=content.some(n=>/(^|\/)(?:sky\.(?:material|fsh|vsh|vertex|fragment)|textures\/environment\/(?:overworld_cubemap\/|sun\.png|moon_phases\.png))/i.test(n));
         const cubes=content.filter(n=>/^textures\/environment\/overworld_cubemap\/cubemap_[0-5]\.png$/i.test(n));
         const missing=cubes.length?[0,1,2,3,4,5].filter(i=>!cubes.some(n=>n.toLowerCase().endsWith('/cubemap_'+i+'.png'))):[];
         const enabled=active.some(r=>r.kind===kind&&r.id===id&&same(r.version,m.header.version));
-        const pack={folder,kind,id,name:String(m.header.name||folder),version:m.header.version,modules,modulesValid,dependencies:deps,enabled,legacy,sky,missingCubemap:missing};
+        const pack={folder,kind,id,name:String(m.header.name||folder),version:m.header.version,modules,modulesValid,dependenciesValid,dependencies:deps,enabled,legacy,sky,missingCubemap:missing};
         packs.push(pack);
         if(enabled&&legacy)issues.push(pack.name+': shader GLSL/HLSL legado; compatibilidade RenderDragon não garantida.');
         if(enabled&&missing.length)issues.push(pack.name+': faces cubemap ausentes: '+missing.join(', '));
@@ -134,10 +135,11 @@ const Bridge = (() => {
       if(matches.length===1&&r.subpack&&!names.some(n=>n.startsWith(matches[0].folder+'/subpacks/'+r.subpack+'/')))issues.push(matches[0].name+': subpack ativo ausente '+r.subpack);
     }
     for(const p of packs)for(const d of p.dependencies)if(uuid(d?.uuid)&&!packs.some(q=>q.id===d.uuid.toLowerCase()&&same(q.version,d.version)))issues.push(p.name+': dependência ausente '+d.uuid);
-    const uncertain=blocked.some(x=>x.startsWith('behavior_packs/')||x==='world_behavior_packs.json'||x==='world_resource_packs.json')||active.some(r=>r.kind==='behavior'&&!packs.some(p=>p.kind==='behavior'&&p.id===r.id&&same(p.version,r.version)));
+    const uncertain=blocked.length>0||active.some(r=>packs.filter(p=>p.kind===r.kind&&p.id===r.id&&same(p.version,r.version)).length!==1)||packs.some(p=>!p.modulesValid||!p.dependenciesValid);
     const dependencyIds=new Set(packs.flatMap(p=>p.dependencies.filter(d=>uuid(d?.uuid)).map(d=>d.uuid.toLowerCase())));
-    const candidates=uncertain?[]:packs.filter(p=>p.enabled&&p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&p.legacy&&p.sky&&!dependencyIds.has(p.id)&&p.dependencies.length===0&&packs.filter(q=>q.id===p.id).length===1).map(p=>p.id);
-    return {packs,issues:[...new Set(issues)],active,candidates,disabled:[],refs,uncertain};
+    const isolationCandidates=uncertain?[]:packs.filter(p=>p.enabled&&p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&!dependencyIds.has(p.id)&&p.dependencies.length===0&&packs.filter(q=>q.id===p.id).length===1&&active.filter(r=>r.id===p.id).length===1).map(p=>p.id);
+    const candidates=packs.filter(p=>isolationCandidates.includes(p.id)&&p.legacy&&p.sky).map(p=>p.id);
+    return {packs,issues:[...new Set(issues)],active,candidates,isolationCandidates,disabled:[],refs,uncertain};
   }
   function performanceProfile(value){return ['balanced','performance'].includes(value)?value:'original';}
   const crcTableC=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0x82f63b78^(i>>>1):i>>>1;return i>>>0;});
@@ -174,8 +176,8 @@ const Bridge = (() => {
     const active=packs.filter(p=>p.enabled);
     const unknownActive=addons.active.some(r=>packs.filter(p=>p.kind===r.kind&&p.id===r.id&&JSON.stringify(p.version)===JSON.stringify(r.version)).length!==1);
     const deps=new Set(packs.flatMap(p=>p.dependencies.filter(d=>typeof d?.uuid==='string').map(d=>d.uuid.toLowerCase())));
-    const heavyCandidates=addons.uncertain||unknownActive?[]:active.filter(p=>p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&!p.dependencies.length&&!deps.has(p.id)&&packs.filter(q=>q.id===p.id).length===1&&p.textureStats.maxTexture?.rgbaBytes>=16*1048576).map(p=>p.id);
-    return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,tableChecks:stats.tableChecks,particleFiles:stats.particleFiles,animationFiles:stats.animationFiles,texturePathConflicts:stats.texturePathConflicts,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','CRC do ZIP, assinatura e checagem dos blocos de índice/metaíndice; não valida dados internos dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
+    const heavyCandidates=addons.uncertain||unknownActive?[]:active.filter(p=>addons.isolationCandidates.includes(p.id)&&!deps.has(p.id)&&p.textureStats.maxTexture?.rgbaBytes>=16*1048576).map(p=>p.id);
+    return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,tableChecks:stats.tableChecks,particleFiles:stats.particleFiles,animationFiles:stats.animationFiles,texturePathConflicts:stats.texturePathConflicts,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,isolation:active.filter(p=>addons.isolationCandidates.includes(p.id)).map(p=>({id:p.id,name:p.name,rgbaBytes:p.textureStats.rgbaBytes,legacySky:p.legacy&&p.sky,heavy:heavyCandidates.includes(p.id)})).sort((a,b)=>Number(b.legacySky)-Number(a.legacySky)||Number(b.heavy)-Number(a.heavy)||b.rgbaBytes-a.rgbaBytes),packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','CRC do ZIP, assinatura e checagem dos blocos de índice/metaíndice; não valida dados internos dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
   }
   function tuneSimulation(files,profile,report,warnings){
     const cap=profile==='performance'?4:profile==='balanced'?6:null;
@@ -325,13 +327,22 @@ const Bridge = (() => {
     const addon=options.addons?.length?await appendPacks(files,options.addons,v):{additions:[],warnings:[]};
     warnings.push(...addon.warnings);
     const audit=await auditPacks(archiveFromMap(files),'');
+    let isolated=null;
+    if(options.isolatePack){
+      const id=String(options.isolatePack).toLowerCase();
+      if(!audit.isolationCandidates.includes(id))fail('Pacote não elegível para isolamento: dependências ou manifestos não verificáveis.');
+      const pack=audit.packs.find(p=>p.id===id),before=audit.refs.resource,after=before.filter(r=>String(r.pack_id).toLowerCase()!==id);
+      if(before.length-after.length!==1)fail('Referência duplicada; isolamento cancelado.');
+      files.set('world_resource_packs.json',enc.encode(JSON.stringify(after)));isolated={id,name:pack.name};
+      warnings.push('Pacote '+pack.name+' desativado apenas na cópia. Arquivos preservados; efeitos visuais podem mudar.');
+    }
     const bytes=zipStore(files,true);
     if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 256 MiB no formato atual; não poderá ser importada por esta versão.');
-    return {bytes,changes,recovery,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
+    return {bytes,changes,recovery,isolated,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'0.7.2',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'0.7.3',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {

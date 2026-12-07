@@ -1,8 +1,8 @@
 {
-  "version": "0.7.2",
-  "base": "0.7.1-classic",
+  "version": "0.7.3",
+  "base": "0.7.2-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
-  "canvas": "browser test pending",
-  "leveldb": "footer and two index block checksum diagnostics only"
+  "fps": "not measured",
+  "scope": "individual resource-reference isolation"
 }

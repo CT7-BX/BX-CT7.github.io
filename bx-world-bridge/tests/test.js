@@ -105,6 +105,14 @@ async function runBridgeTests(api, fs, folder) {
   const plan=api.textureResizePlan(pngTest,2);
   check(plan.width===512&&plan.height===4096&&plan.after===8*1048576,'Texture dimensions and memory estimate');
   await rejects(()=>api.textureResizePlan(pngTest,3),'incompatíveis');
+  check(diag.performance.isolation.some(p=>p.id===id&&p.legacySky&&p.heavy),'Independently isolatable shader listed');
+  const isolate=await api.prepareCopy(perf,{isolatePack:id}),iz=api.openZip(await isolate.bytes.arrayBuffer());
+  check(isolate.isolated.id===id&&JSON.parse(new TextDecoder().decode(await iz.entries.get('world_resource_packs.json').read())).length===0,'Individual opt-in removes one active reference');
+  check(Buffer.from(await iz.entries.get('db/000002.ldb').read()).equals(Buffer.from(f.get('db/000002.ldb'))),'Isolation preserves database');
+  check(iz.entries.has('resource_packs/sky/textures/markers/chunk.png'),'Isolated pack files preserved');
+  const missing=new Map(f);missing.set('world_resource_packs.json',enc.encode(JSON.stringify([{pack_id:id,version:[1,1,9]},{pack_id:addId,version:[1,0,0]}])));
+  const missingZip=api.zipStore(missing);check((await api.inspectMap(missingZip)).performance.isolation.length===0,'Unknown active resource blocks isolation');
+  await rejects(()=>api.prepareCopy(missingZip,{isolatePack:id}),'não elegível');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

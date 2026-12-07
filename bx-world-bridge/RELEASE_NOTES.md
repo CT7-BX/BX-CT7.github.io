@@ -1,3 +1,7 @@
+# BX World Bridge 0.7.3 Classic — comparative performance diagnostics
+
+Individual optional resource-pack isolation; conservative dependency checks; original data retained. Physical PS4 test and FPS measurements pending.
+
 # BX World Bridge 0.7.2 Classic — diagnostics and texture utility
 
 Read-only LevelDB index block CRC32C diagnostics, standalone PNG reduction, on-demand Classic release lookup. Physical PS4 and browser canvas tests pending.
