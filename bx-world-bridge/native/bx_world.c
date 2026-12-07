@@ -102,6 +102,7 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,char
  snprintf(path,sizeof(path),"%ssce_sys/param.sfo",target);sfo_patch_t patch={.user_id=apollo_config.user_id,.account_id=apollo_config.account_id,.psid=(uint8_t*)apollo_config.psid,.directory=id};if(ok)ok=patch_sfo(path,&patch)>=0;
  char name[256]="Mundo BX";snprintf(path,sizeof(path),"%slevelname.txt",target);FILE* f=fopen(path,"rb");if(f){size_t n=fread(name,1,sizeof(name)-1,f);name[n]=0;fclose(f);for(char* p=name;*p;p++)if((unsigned char)*p<32)*p=' ';}
  if(ok)ok=orbis_UpdateSaveParams(&save,"Minecraft",name,"Importado pelo BX World Bridge",0);
+ if(ok){char icon_src[512],icon_dst[512];snprintf(icon_src,sizeof(icon_src),"%ssce_sys/icon0.png",target);snprintf(icon_dst,sizeof(icon_dst),SAVE_ICON_PATH_HDD "%s/%s_icon0.png",apollo_config.user_id,BX_TITLE,id);if(regular_file(icon_src))ok=copy_checked(icon_src,icon_dst);}
  if(!orbis_SaveUmount(mount))ok=0;
  /* On a failed new import, remove only the newly generated identity. */
  if(!ok)orbis_SaveDelete(&save);
