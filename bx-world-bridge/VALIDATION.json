@@ -1,28 +1,23 @@
 {
-  "version": "2.0.0",
-  "base": "1.0.0-classic",
+  "version": "2.1.0",
+  "base": "2.0.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
+  "implemented": [
+    "bounded SST reader with CRC32C",
+    "candidate player and actor NBT",
+    "dimension coverage grid",
+    "standalone edited NBT export"
+  ],
+  "pending": [
+    "MANIFEST/WAL reconciliation",
+    "world writeback",
+    "construction transfer",
+    "terrain renderer",
+    "dimension mutation"
+  ],
   "limits": {
     "inputMiB": 320,
     "expandedMiB": 512
-  },
-  "implemented": [
-    "optional original deflate reuse",
-    "bounded exact duplicate texture audit",
-    "HTTP latency probes",
-    "missing metadata recovery",
-    "optional local SHA-256",
-    "blob image CSP"
-  ],
-  "pending": [
-    "adaptive chunks",
-    "large streaming maps",
-    "free storage check",
-    "automatic texture resizer",
-    "chunk/player editor",
-    "cross-platform conversion",
-    "game patch",
-    "automatic PKG update"
-  ]
+  }
 }

@@ -4,9 +4,9 @@ const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
-let addonLibrary=[];
+let addonLibrary=[],levelScan=null,levelSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'2.0.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'2.1.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -34,6 +34,10 @@ function pairControls(){
   $('duplicate-world').disabled=busy||!client||!models.length;
   $('repair-report').disabled=busy||$('world').files.length!==1;
   $('advanced-audit').disabled=busy||$('world').files.length!==1;
+  $('level-scan').disabled=busy||$('world').files.length!==1;
+  $('player-record').disabled=busy||!levelScan?.players.length;
+  $('export-record').disabled=busy||!levelScan?.players.length;
+  $('dimension-view').disabled=busy||!levelScan?.chunks.length;
   $('network-check').disabled=busy||!client;
   $('hash-map').disabled=busy||$('world').files.length!==1;
   $('reorder-up').disabled=busy||!isolationItems.some(p=>p.action==='disable');$('reorder-down').disabled=$('reorder-up').disabled;
@@ -82,6 +86,43 @@ function filterWorlds(){
 }
 $('world-search').addEventListener('input',()=>{filterWorlds();controls();});
 $('pause-transfer').addEventListener('click',()=>{if(uploadActive){pauseRequested=true;controls();status('Pausa solicitada. O bloco atual será confirmado antes de parar.');}});
+function showPlayer(){
+  const i=Number($('player-record').value),r=levelScan?.players[i];
+  $('player-preview').textContent=r?JSON.stringify(r.summary,null,2):'Nenhum jogador legível encontrado nas tabelas examinadas.';
+}
+function showDimension(){
+  if(!levelScan)return;
+  const dim=Number($('dimension-view').value||0),grid=Bridge.chunkGrid(levelScan.chunks,dim);
+  $('chunk-grid').textContent=grid.grid;
+  $('dimension-summary').textContent=grid.count+' chunks observados nesta dimensão'+(grid.center?' · centro '+grid.center.join(', '):'')+'. # = presente, . = não observado. Não representa o terreno.';
+}
+$('player-record').addEventListener('change',showPlayer);
+$('dimension-view').addEventListener('change',showDimension);
+$('world').addEventListener('change',()=>{levelScan=null;levelSource=null;$('player-preview').textContent='';$('entity-preview').textContent='';$('chunk-grid').textContent='';$('record-download').hidden=true;$('level-summary').textContent='Selecione um mundo e execute a leitura.';controls();});
+$('level-scan').addEventListener('click',async()=>{
+  if(busy||$('world').files.length!==1)return;controls(true);levelScan=null;levelSource=null;$('record-download').hidden=true;
+  try{const f=$('world').files[0];levelScan=await Bridge.inspectLevelRecords(await f.arrayBuffer(),message=>status(message));levelSource=f;
+    const s=levelScan,dims=[...new Set(s.chunks.map(x=>x.dim))].sort((a,b)=>a-b);
+    const select=$('player-record');select.replaceChildren(...s.players.map((p,i)=>{const e=document.createElement('option');e.value=String(i);e.textContent=p.id+' · sequência '+p.sequence;return e;}));select.value='0';
+    const ds=$('dimension-view');ds.replaceChildren(...dims.map(dim=>{const e=document.createElement('option');e.value=String(dim);e.textContent=({0:'Overworld',1:'Nether',2:'End'})[dim]||'Dimensão '+dim;return e;}));ds.value=String(dims[0]??0);
+    $('level-summary').textContent=s.tables+' tabelas · '+s.records+' registros examinados · '+s.players.length+' candidatos a jogador · '+s.entities.length+' atores legíveis · '+s.chunks.length+' chunks observados.'+(s.limited?' Análise parcial.':'')+'\n'+s.scope+'\n'+s.warnings.slice(0,8).join('\n');
+    $('entity-preview').textContent=JSON.stringify(s.entities.map(e=>({id:e.id,sequence:e.sequence,name:e.summary.name,position:e.summary.position,dimension:e.summary.dimension})),null,2);
+    showPlayer();showDimension();status('Leitura concluída; consulte o Advanced World Editor. Nenhum save foi alterado.');
+  }catch(e){recordError(e);}finally{controls(false);}
+});
+$('export-record').addEventListener('click',()=>{
+  if(busy||!levelScan||$('world').files[0]!==levelSource)return;
+  try{const rec=levelScan.players[Number($('player-record').value)];if(!rec)throw Error('Selecione um registro.');
+    const edits={};const num=id=>{const x=$('nbt-'+id).value.trim();return x===''?undefined:Number(x);};
+    const level=num('level'),progress=num('progress'),position=['x','y','z'].map(num);
+    if(level!==undefined)edits.level=level;if(progress!==undefined)edits.progress=progress;
+    if(position.some(v=>v!==undefined)){if(position.some(v=>v===undefined))throw Error('Preencha X, Y e Z.');edits.position=position;}
+    const index=num('index'),count=num('count'),ei=num('ench-index'),el=num('ench-level');
+    if([index,count,ei,el].some(v=>v!==undefined)){if(index===undefined)throw Error('Informe o índice do item mostrado no registro.');edits.item={list:$('nbt-list').value,index};if(count!==undefined)edits.item.count=count;if(ei!==undefined||el!==undefined){if(ei===undefined||el===undefined)throw Error('Informe índice e nível do encantamento.');edits.item.enchantment={index:ei,level:el};}}
+    const raw=Bridge.editPlayerRecord(rec.raw,edits);fileLink('record-download',raw,'BX-player-copia.nbt','application/octet-stream');
+    $('player-preview').textContent=JSON.stringify(Bridge.playerSummary(raw),null,2);status('Cópia NBT exportada. Não é um .mcworld e não foi gravada no LevelDB.');
+  }catch(e){recordError(e);}
+});
 $('advanced-audit').addEventListener('click',async()=>{
   if(busy||$('world').files.length!==1)return;controls(true);
   try{const r=await Bridge.advancedAudit(await $('world').files[0].arrayBuffer(),message=>status(message));report.advancedAudit=r;status(r.count.textures+' PNGs examinados · '+r.count.duplicates+' texturas idênticas · '+r.count.particles+' arquivos de partículas · '+r.count.animations+' arquivos de animação · '+r.count.scriptPacks+' pacotes com scripts ou Script API. '+(r.limited?'Limite de diagnóstico atingido. ':'')+'\n'+r.suggestions.join('\n')+'\n'+r.scope);}
@@ -172,7 +213,7 @@ $('updates-check').addEventListener('click',async()=>{
     const controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
     const response=await fetch('https://api.github.com/repos/CT7-BX/BX-CT7.github.io/releases?per_page=100',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
     if(!response.ok)throw Error('GitHub indisponível: '+response.status);
-    const list=await response.json(),current=[2,0,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+    const list=await response.json(),current=[2,1,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
     if(!Array.isArray(list))throw Error('Resposta inválida.');
     const releases=list.flatMap(r=>{const m=/^bx-world-bridge-v(\d+)\.(\d+)\.(\d+)-experimental$/.exec(r?.tag_name||'');if(!m||r.draft||!/classic/i.test(r.name||'')||!r.assets?.some(a=>a.state==='uploaded'&&a.name==='BX-World-Bridge-'+m.slice(1).join('.')+'.pkg'))return [];return [m.slice(1).map(Number)];}).sort((a,b)=>compare(b,a));
     $('updates-result').textContent=!releases.length?'Nenhuma release Classic verificável na resposta.':compare(releases[0],current)>0?'Nova versão Classic '+releases[0].join('.')+' disponível. Abra o histórico de releases para baixar.':'Nenhuma versão Classic mais nova encontrada.';
@@ -219,7 +260,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='2.0.0')throw new Error('Instale o PKG BX World Bridge 2.0.0 no PS4 para usar esta página.');
+    if(info.version!=='2.1.0')throw new Error('Instale o PKG BX World Bridge 2.1.0 no PS4 para usar esta página.');
     report.console=info;
     $('transfer-mode').disabled=!info.chunkBytes;
     $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';

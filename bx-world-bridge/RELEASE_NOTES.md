@@ -1,3 +1,7 @@
+# BX World Bridge 2.1.0 Classic — Advanced World Editor (experimental)
+
+Bounded immutable SST reader, observed player/actor records, dimension coverage grid, independent NBT record edits/export. No MANIFEST/WAL reconciliation, writeback or construction transfer; physical PS4 validation pending.
+
 # BX World Bridge 2.0.0 Classic — Next Generation (experimental)
 
 - Optional reuse of original Deflate compression during resumable upload.

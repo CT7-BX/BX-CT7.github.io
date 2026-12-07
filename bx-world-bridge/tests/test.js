@@ -141,6 +141,25 @@ async function runBridgeTests(api, fs, folder) {
   const rescued=await api.prepareCopy(missingMetaZip,{recoverMetadata:true});check(rescued.recovery,'Missing primary recovered from valid old metadata');
   const doubleTexture=new Map(f);doubleTexture.set('resource_packs/sky/textures/markers/copy.png',png);
   const deep=await api.advancedAudit(api.zipStore(doubleTexture));check(deep.count.duplicates===1&&deep.duplicates.length===1,'Exact duplicate embedded texture detected without deleting it');
+  // Independently construct a little-endian compound and an immutable LevelDB table.
+  const le=(n,sz=4)=>{const b=Buffer.alloc(sz);if(sz===2)b.writeUInt16LE(n);else b.writeUInt32LE(n);return b;};
+  const str=t=>Buffer.concat([le(Buffer.byteLength(t),2),Buffer.from(t)]);
+  const num=(name,n)=>Buffer.concat([Buffer.from([3]),str(name),le(n)]);
+  const record=Buffer.concat([Buffer.from([10,0,0]),num('PlayerLevel',7),Buffer.from([0])]);
+  check(api.playerSummary(new Uint8Array(record)).level===7,'Raw player NBT level recognized');
+  const edit=api.editPlayerRecord(new Uint8Array(record),{level:42});check(api.playerSummary(edit).level===42&&api.playerSummary(new Uint8Array(record)).level===7,'Edited NBT is independent from source');
+  await rejects(()=>api.editPlayerRecord(new Uint8Array(record),{position:[1,2,3]}),'Posição');
+  const vv=n=>{const a=[];do{let x=n%128;n=Math.floor(n/128);a.push(x|(n?128:0));}while(n);return Buffer.from(a);};
+  const block=(key,val)=>Buffer.concat([Buffer.from([0]),vv(key.length),vv(val.length),key,val,le(0),le(1)]);
+  const wrap=b=>{const typed=Buffer.concat([b,Buffer.from([0])]),c=api.crc32c(new Uint8Array(typed));return Buffer.concat([typed,le((((c>>>15)|(c<<17))+0xa282ead8)>>>0)]);};
+  const ik=Buffer.concat([Buffer.from('~local_player'),le(257),le(0)]),dataBlock=block(ik,record),dataWrap=wrap(dataBlock),meta=Buffer.concat([le(0),le(1)]),metaWrap=wrap(meta);
+  const index=block(ik,Buffer.concat([vv(0),vv(dataBlock.length)])),indexWrap=wrap(index),footer=Buffer.alloc(48);
+  Buffer.concat([vv(dataWrap.length),vv(meta.length),vv(dataWrap.length+metaWrap.length),vv(index.length)]).copy(footer);Buffer.from('57fb808b247547db','hex').copy(footer,40);
+  const tab=Buffer.concat([dataWrap,metaWrap,indexWrap,footer]),testMap=new Map(f);testMap.set('db/999999.ldb',new Uint8Array(tab));
+  const scan=await api.inspectLevelRecords(api.zipStore(testMap));check(scan.players.some(x=>x.id==='~local_player'&&x.summary.level===7),'SST data block yields candidate player record');
+  const g=api.chunkGrid([{dim:0,x:3,z:4},{dim:1,x:8,z:9}],0);check(g.count===1&&g.grid.split('\n')[12][12]==='#','2D coverage grid filters dimension');
+  const corrupt=Buffer.from(tab);corrupt[5]^=1;const wrong=[];try{for await(const v of api.tableRecords(new Uint8Array(corrupt),{bytes:1048576,blocks:10}))wrong.push(v);}catch(e){check(e.message.includes('CRC32C'),'Corrupt block refused');}
+  check(wrong.length===0,'Corrupt table did not return player');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

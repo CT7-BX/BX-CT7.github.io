@@ -429,7 +429,7 @@ const Bridge = (() => {
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'2.0.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'2.1.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -443,6 +443,128 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+
+  // Experimental immutable SST inspection. It deliberately does NOT claim a live
+  // database snapshot: obsolete tables and records in WALs may differ.
+  const hexKey=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
+  function varNum(b,pos,end=b.length){
+    let n=0,m=1;for(let i=0;i<8&&pos.p<end;i++){const v=b[pos.p++];n+=(v&127)*m;if(!Number.isSafeInteger(n))fail('Varint LevelDB fora do limite.');if(!(v&128))return n;m*=128;}fail('Varint LevelDB incompleto.');
+  }
+  function tableHandle(b,pos,end=b.length){return {offset:varNum(b,pos,end),size:varNum(b,pos,end)};}
+  async function readLevelBlock(table,h,limit){
+    const end=table.length-48;
+    if(h.offset<0||h.size<0||h.size>16*1048576||h.offset+h.size+5>end)fail('Bloco LevelDB fora dos limites.');
+    const at=h.offset+h.size,kind=table[at],crc=crc32c(table.subarray(h.offset,at+1)),masked=(((crc>>>15)|(crc<<17))+0xa282ead8)>>>0;
+    if(view(table).getUint32(at+1,true)!==masked)fail('CRC32C de bloco LevelDB inválido.');
+    const data=table.subarray(h.offset,at);if(kind===0)return data;
+    if(kind!==2&&kind!==4)fail('Compressão LevelDB não suportada: '+kind);
+    if(typeof DecompressionStream==='undefined')fail('Descompressão indisponível.');
+    const reader=new Blob([data]).stream().pipeThrough(new DecompressionStream(kind===2?'deflate':'deflate-raw')).getReader();
+    let size=0;const chunks=[];
+    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit||size>16*1048576)fail('Bloco LevelDB descompactado acima do limite.');chunks.push(value);}}catch(e){await reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
+    const out=new Uint8Array(size);let p=0;for(const c of chunks){out.set(c,p);p+=c.length;}return out;
+  }
+  function* levelEntries(b){
+    if(b.length<4)fail('Bloco LevelDB pequeno.');
+    const d=view(b),n=d.getUint32(b.length-4,true);if(!n||n>(b.length-4)/4)fail('Reinícios LevelDB inválidos.');
+    const end=b.length-4-n*4;let prev=-1;for(let i=0;i<n;i++){const v=d.getUint32(end+i*4,true);if((i===0&&v!==0)||v<=prev||v>end||(v===end&&end!==0))fail('Reinício LevelDB inválido.');prev=v;}
+    const p={p:0};let key=new Uint8Array(0),count=0;
+    while(p.p<end){if(++count>200000)fail('Entradas demais no bloco.');
+      const shared=varNum(b,p,end),suffix=varNum(b,p,end),size=varNum(b,p,end);
+      if(shared>key.length||shared+suffix>65536||suffix+size>end-p.p)fail('Entrada LevelDB inválida.');
+      const next=new Uint8Array(shared+suffix);next.set(key.subarray(0,shared));next.set(b.subarray(p.p,p.p+suffix),shared);p.p+=suffix;
+      const value=b.subarray(p.p,p.p+size);p.p+=size;key=next;yield {key,value};
+    }
+  }
+  async function* tableRecords(raw,budget){
+    const b=u8(raw),f=b.length-48;if(f<0||hexKey(b.subarray(b.length-8))!=='57fb808b247547db')fail('Rodapé LevelDB inválido.');
+    const p={p:f};tableHandle(b,p,f+40);const idx=tableHandle(b,p,f+40);
+    const index=await readLevelBlock(b,idx,budget.bytes);budget.bytes-=index.length;if(budget.bytes<0)fail('Limite de análise atingido.');
+    for(const entry of levelEntries(index)){
+      if(--budget.blocks<0)fail('Limite de blocos atingido.');
+      const q={p:0},h=tableHandle(entry.value,q);if(q.p!==entry.value.length)fail('Índice LevelDB inválido.');
+      const block=await readLevelBlock(b,h,budget.bytes);budget.bytes-=block.length;if(budget.bytes<0)fail('Limite de análise atingido.');
+      for(const rec of levelEntries(block)){
+        if(rec.key.length<8)fail('Chave interna LevelDB inválida.');
+        const trailer=view(rec.key),at=rec.key.length-8,type=rec.key[at],seq=trailer.getUint32(at+4,true)*16777216+(trailer.getUint32(at,true)>>>8);
+        if(!Number.isSafeInteger(seq)||![0,1].includes(type))fail('Sequência/tipo LevelDB não reconhecido.');
+        yield {key:rec.key.subarray(0,at),value:rec.value,seq,type};
+      }
+    }
+  }
+  function parsePlayerNBT(raw){
+    const b=u8(raw);if(b.length>2*1048576)fail('NBT acima de 2 MiB.');const d=view(b);let p=0,budget=80000;
+    function read(k,n){if(p+n>b.length)fail('NBT truncado.');const v=d[k](p,true);p+=n;return v;}
+    function str(){const n=read('getUint16',2);if(p+n>b.length)fail('Texto NBT truncado.');const v=dec.decode(b.subarray(p,p+n));p+=n;return v;}
+    function count(){const n=read('getInt32',4);if(n<0||n>100000)fail('Lista NBT excessiva.');return n;}
+    function tag(type,depth){
+      if(depth>48||--budget<0)fail('NBT complexo demais.');const offset=p;let value=null;
+      switch(type){
+        case 1:value=read('getInt8',1);break;case 2:value=read('getInt16',2);break;case 3:value=read('getInt32',4);break;
+        case 4:read('getUint32',4);read('getUint32',4);break;case 5:value=read('getFloat32',4);break;case 6:value=read('getFloat64',8);break;
+        case 7:case 11:case 12:{const n=count(),bytes=n*(type===7?1:type===11?4:8);if(p+bytes>b.length)fail('Array NBT truncado.');p+=bytes;break;}
+        case 8:value=str();break;
+        case 9:{const sub=read('getUint8',1),n=count();if(n&&(!sub||sub>12))fail('Tipo de lista NBT inválido.');value=[];for(let i=0;i<n;i++)value.push(tag(sub,depth+1));break;}
+        case 10:{value=Object.create(null);for(;;){const sub=read('getUint8',1);if(!sub)break;const name=str();if(Object.hasOwn(value,name))fail('Nome NBT repetido.');value[name]=tag(sub,depth+1);}break;}
+        default:fail('Tipo NBT não reconhecido: '+type);
+      }
+      return {type,offset,value};
+    }
+    if(read('getUint8',1)!==10)fail('Registro não é NBT composto.');str();const root=tag(10,0);if(p!==b.length)fail('Bytes extras no NBT.');return root.value;
+  }
+  function playerSummary(raw){
+    const r=parsePlayerNBT(raw),get=(k)=>r[k]?.value,items={};
+    for(const k of ['Inventory','Armor','EnderChestInventory','Offhand','Mainhand']){
+      if(r[k]?.type!==9)continue;
+      items[k]=r[k].value.slice(0,100).map((item,i)=>({index:i,slot:item.value?.Slot?.value??i,name:item.value?.Name?.value??'(sem nome)',count:item.value?.Count?.value??null,enchantments:(item.value?.tag?.value?.ench?.value||[]).slice(0,32).map((e,j)=>({index:j,id:e.value?.id?.value??null,level:e.value?.lvl?.value??null}))}));
+    }
+    return {name:get('identifier')||get('CustomName')||'',position:r.Pos?.type===9?r.Pos.value.map(t=>t.value):null,dimension:get('DimensionId')??get('Dimension')??null,level:get('PlayerLevel')??null,experienceProgress:get('PlayerLevelProgress')??null,items};
+  }
+  function editPlayerRecord(raw,edits){
+    const b=new Uint8Array(u8(raw)),r=parsePlayerNBT(b),d=view(b);
+    function write(t,value,types,min,max){
+      if(!t||!types.includes(t.type)||!Number.isFinite(value)||value<min||value>max||([1,2,3].includes(t.type)&&!Number.isInteger(value)))fail('Campo NBT ausente, tipo ou valor inválido.');
+      if(t.type===1)d.setInt8(t.offset,value);else if(t.type===2)d.setInt16(t.offset,value,true);else if(t.type===3)d.setInt32(t.offset,value,true);else if(t.type===5)d.setFloat32(t.offset,value,true);else d.setFloat64(t.offset,value,true);
+    }
+    if(edits.level!==undefined)write(r.PlayerLevel,edits.level,[3],0,10000);
+    if(edits.progress!==undefined)write(r.PlayerLevelProgress,edits.progress,[5,6],0,1);
+    if(edits.position!==undefined){if(!Array.isArray(edits.position)||edits.position.length!==3||r.Pos?.type!==9||r.Pos.value.length!==3)fail('Posição NBT não reconhecida.');edits.position.forEach((v,i)=>write(r.Pos.value[i],v,[5,6],i===1?-2048:-30000000,i===1?2048:30000000));}
+    if(edits.item!==undefined){const e=edits.item;if(!['Inventory','Armor','EnderChestInventory','Offhand','Mainhand'].includes(e.list)||!Number.isInteger(e.index)||e.index<0)fail('Lista ou índice de item inválido.');const it=r[e.list]?.value?.[e.index]?.value;if(!it)fail('Item não encontrado.');
+      if(e.count!==undefined)write(it.Count,e.count,[1,2,3],1,64);
+      if(e.enchantment!==undefined){const n=e.enchantment;if(!Number.isInteger(n.index)||n.index<0)fail('Índice de encantamento inválido.');write(it.tag?.value?.ench?.value?.[n.index]?.value?.lvl,n.level,[2,3],1,255);}
+    }
+    parsePlayerNBT(b);return b;
+  }
+  async function inspectLevelRecords(input,onProgress=()=>{}){
+    const zip=openZip(input),root=recoverableRoot(zip),budget={bytes:256*1048576,blocks:50000},warnings=[],players=new Map(),entities=new Map(),chunks=new Map(),files=[...zip.entries].filter(([p])=>p.startsWith(root+'db/')&&/\/[0-9]+\.(ldb|sst)$/.test(p)).sort(([a],[b])=>b.localeCompare(a,undefined,{numeric:true}));
+    let tables=0,records=0,limited=false,retained=0;
+    function add(map,id,rec,max,keepValue=true){
+      const prior=map.get(id);if(prior&&prior.seq>=rec.seq)return;if(!prior&&map.size>=max){limited=true;return;}
+      if(keepValue&&rec.type&&rec.value.length>2*1048576){limited=true;return;}const size=keepValue&&rec.type?rec.value.length:0;
+      if(retained-(prior?.raw?.length||0)+size>16*1048576){limited=true;return;}
+      retained+=size-(prior?.raw?.length||0);map.set(id,{seq:rec.seq,type:rec.type,raw:keepValue&&rec.type?new Uint8Array(rec.value):null});
+    }
+    for(const [path,e] of files){if(tables>=512||budget.bytes<=0||budget.blocks<=0||records>=1500000){limited=true;break;}tables++;
+      try{for await(const rec of tableRecords(await e.read(),budget)){
+        if(++records>1500000){limited=true;break;}const k=rec.key;const head=new TextDecoder().decode(k.subarray(0,Math.min(k.length,80)));
+        if(head==='~local_player'||head.startsWith('player_')||head.startsWith('legacy_console_player_'))add(players,head,rec,64);
+        else if(k.length===19&&head.startsWith('actorprefix'))add(entities,hexKey(k),rec,256);
+        else if((k.length===10||k.length===14)&&k[k.length-2]===47){const d=view(k),x=d.getInt32(0,true),z=d.getInt32(4,true),dim=k.length===14?d.getInt32(8,true):0;if(Math.abs(x)<=1875000&&Math.abs(z)<=1875000&&dim>=0&&dim<=1024)add(chunks,[dim,x,z,k[k.length-1]].join(','),rec,100000,false);}
+      }}catch(err){if(warnings.length<30)warnings.push(path.slice(root.length)+': '+err.message);limited=true;}
+      if(tables%8===0)onProgress('Lendo tabelas LevelDB: '+tables+' / '+files.length+'…');
+    }
+    const visible=(map,kind)=>[...map].filter(([,r])=>r.type===1&&r.raw).flatMap(([id,r])=>{try{return [{id,sequence:r.seq,summary:playerSummary(r.raw),raw:r.raw}];}catch(e){if(warnings.length<30)warnings.push(kind+' '+id+': '+e.message);return [];}});
+    const coverage=new Map();
+    for(const [key,r] of chunks)if(r.type===1){const [dim,x,z]=key.split(',').map(Number),id=[dim,x,z].join(',');if(!coverage.has(id))coverage.set(id,{dim,x,z});}
+    return {players:visible(players,'Jogador'),entities:visible(entities,'Entidade'),chunks:[...coverage.values()],tables,records,limited,warnings,scope:'Amostra de registros SST, não estado atual: MANIFEST e WAL não são reconciliados; registros obsoletos podem aparecer. Nenhuma alteração no banco.'};
+  }
+  function chunkGrid(chunks,dim){
+    const points=chunks.filter(p=>p.dim===dim);if(!points.length)return {grid:'Nenhum subchunk observado.',count:0};
+    const first=points[0],set=new Set(points.map(p=>p.x+','+p.z)),lines=[];
+    for(let z=first.z-12;z<=first.z+12;z++){let row='';for(let x=first.x-12;x<=first.x+12;x++)row+=set.has(x+','+z)?'#':'.';lines.push(row);}
+    return {grid:lines.join('\n'),count:points.length,center:[first.x,first.z]};
+  }
+
+  return {parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 
