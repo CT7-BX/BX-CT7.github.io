@@ -65,6 +65,21 @@ async function runBridgeTests(api, fs, folder) {
   check(JSON.parse(new TextDecoder().decode(normal.files.get('world_resource_packs.json'))).length===1,'Default preserves active packs');
   f.set('world_behavior_packs.json',enc.encode(JSON.stringify([{pack_id:module,version:[1,0,0]}])));
   check((await api.inspectMap(api.zipStore(f))).addons.candidates.length===0,'Unknown active behavior dependency blocks isolation');
+  f.delete('world_behavior_packs.json');
+  const png=new Uint8Array(33),pv=new DataView(png.buffer);pv.setUint32(0,0x89504e47);pv.setUint32(4,0x0d0a1a0a);pv.setUint32(8,13);pv.setUint32(12,0x49484452);pv.setUint32(16,1024);pv.setUint32(20,8192);
+  f.set('resource_packs/sky/textures/markers/chunk.png',png);
+  const raw=f.get('level.dat'),key=enc.encode('serverChunkTickRange'),nbt=new Uint8Array(raw.length+3+key.length+4),dv=new DataView(nbt.buffer);
+  nbt.set(raw.subarray(0,-1));let pos=raw.length-1;nbt[pos++]=3;dv.setUint16(pos,key.length,true);pos+=2;nbt.set(key,pos);pos+=key.length;dv.setInt32(pos,8,true);dv.setUint32(4,nbt.length-8,true);f.set('level.dat',nbt);
+  const perf=api.zipStore(f),diag=await api.inspectMap(perf);
+  check(diag.performance.activeRGBABytes===32*1048576&&diag.performance.heavyCandidates.includes(id),'Large PNG header and RGBA estimate');
+  const balanced=await api.inspect(perf,s,()=>{},{performanceProfile:'balanced'}),fast=await api.inspect(perf,s,()=>{},{performanceProfile:'performance'}),untouched=await api.inspect(perf,s);
+  check(api.levelMeta(balanced.files.get('level.dat')).meta.serverChunkTickRange===6,'Balanced simulation cap');
+  check(api.levelMeta(fast.files.get('level.dat')).meta.serverChunkTickRange===4,'Performance simulation cap');
+  check(api.levelMeta(untouched.files.get('level.dat')).meta.serverChunkTickRange===8,'Default preserves NBT');
+  check(Buffer.from(fast.files.get('db/000002.ldb')).equals(Buffer.from(f.get('db/000002.ldb'))),'Performance profile never edits database');
+  check(fast.files.has('resource_packs/sky/textures/markers/chunk.png'),'Heavy texture remains embedded');
+  const restored=await api.inspect(perf,s,()=>{},{performanceProfile:'performance',fromConsoleBackup:true,isolateLegacySky:true});
+  check(api.levelMeta(restored.files.get('level.dat')).meta.serverChunkTickRange===8&&restored.addons.disabled.length===0,'Backup restoration ignores performance settings');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

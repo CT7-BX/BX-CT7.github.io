@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.5.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.6.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
 let savedPair=null;
@@ -26,7 +26,7 @@ function pairControls(){
 }
 function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
 function controls(value=busy){
-  busy=value;for(const id of ['key','connect','model','world','backups'])$(id).disabled=busy;
+  busy=value;for(const id of ['key','connect','model','world','backups','performance-profile','isolate-sky'])$(id).disabled=busy;
   $('refresh').disabled=busy||!client;$('install').disabled=busy||!client||!models.length||!$('world').files.length||runComplete;
   $('backup').disabled=busy||!client||!models.length;
   $('restore').disabled=busy||!client||!models.length||!backups.length;
@@ -67,14 +67,15 @@ function recordError(error){
 async function importOne(input,name,fromBackup=false){
   const model=$('model').value;
   const isolateLegacySky=!!$('isolate-sky')?.checked&&!fromBackup;
-  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky);
-  const fingerprint=Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original');
+  const profile=fromBackup?'original':($('performance-profile').value||'original');
+  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile);
+  const fingerprint=Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original')+':'+profile;
   const recovery=lastContext?.fingerprint===fingerprint&&['pending','uncertain'].includes(lastContext.status);
   const job=recovery?lastContext.id:client.id();remember(job);
   lastContext={id:job,fingerprint,status:'pending'};
   const saveContext=()=>{try{sessionStorage.setItem('bx-last-context',JSON.stringify(lastContext));}catch{}};
   saveContext();
-  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,status:'pending'});
+  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,performance:packet.result.performance,status:'pending'});
   try{
     const result=await client.install(model,job,packet.body,{recoverOnly:recovery});
     lastContext.status='complete';saveContext();
@@ -87,7 +88,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.5.0')throw new Error('Instale o PKG BX World Bridge 0.5.0 no PS4 para usar esta página.');
+    if(info.version!=='0.6.0')throw new Error('Instale o PKG BX World Bridge 0.6.0 no PS4 para usar esta página.');
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
@@ -143,7 +144,7 @@ $('test-map').addEventListener('click',async()=>{
         checks.push({file:file.name,ok:true,...info});
       }catch(e){bad++;checks.push({file:file.name,ok:false,error:e.message});}
     }
-    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas · '+x.addons.packs.length+' pacotes · '+x.addons.candidates.length+' shaders de céu isoláveis'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
+    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas · '+x.addons.packs.length+' pacotes · '+x.addons.candidates.length+' shaders de céu isoláveis · '+x.performance.heavyCandidates.length+' pacotes pesados isoláveis · '+(x.performance.databaseBytes/1048576).toFixed(1)+' MiB de banco · '+(x.performance.activeRGBABytes/1048576).toFixed(1)+' MiB RGBA estimados · simulação '+(x.performance.simulationDistance??'desconhecida')+' chunks'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
   }finally{controls(false);}
 });
 $('test-fs').addEventListener('click',async()=>{
@@ -168,7 +169,7 @@ $('test-model').addEventListener('click',async()=>{
   }catch(e){report.modelCheck={ok:false,model:$('model').value,error:e.message};recordError(e);}finally{controls(false);}
 });
 $('refresh').addEventListener('click',async()=>{if(busy||!client)return;controls(true);try{await lists();status('Listas atualizadas.');}catch(e){recordError(e);}finally{controls(false);}});
-$('world').addEventListener('change',()=>{runComplete=false;$('queue').replaceChildren();controls();});
+for(const id of ['world','performance-profile','isolate-sky'])$(id).addEventListener('change',()=>{runComplete=false;$('queue').replaceChildren();controls();});
 $('stop').addEventListener('click',()=>{if(!queueRunning)return;stopQueue=true;controls();status('A fila vai parar após a conclusão do mapa atual.');});
 $('install').addEventListener('click',async()=>{
   if(busy||!client||runComplete||!models.length)return;

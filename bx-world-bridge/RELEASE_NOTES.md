@@ -1,3 +1,7 @@
+# BX World Bridge 0.6.0 — Performance Optimizer (experimental)
+
+- Diagnóstico de PNG, estimativa de memória, tamanho do banco, simulação e perfis opcionais. Preserva original, LevelDB e arquivos dos pacotes. Sem teste físico de FPS ou patch binário.
+
 # BX World Bridge 0.5.0 — diagnóstico de add-ons (experimental)
 
 - Auditoria de manifestos, referências ativas, UUIDs, versões, dependências, subpacks, scripts, shaders legados e cubemap.

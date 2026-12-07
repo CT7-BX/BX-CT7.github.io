@@ -81,13 +81,13 @@ const Bridge = (() => {
     return fields;
   }
   function levelMeta(raw) {
-    const b=u8(raw);if(b.length<12||b.length>16*1024*1024)fail('level.dat inválido ou grande demais.');const header=view(b),len=header.getUint32(4,true);if(len!==b.length-8)fail('level.dat incompleto ou com tamanho inesperado.');const d=new DataView(b.buffer,b.byteOffset+8,len);let p=0,budget=100000;
+    const b=u8(raw);if(b.length<12||b.length>16*1024*1024)fail('level.dat inválido ou grande demais.');const header=view(b),len=header.getUint32(4,true);if(len!==b.length-8)fail('level.dat incompleto ou com tamanho inesperado.');const d=new DataView(b.buffer,b.byteOffset+8,len);let p=0,budget=100000;const offsets=Object.create(null);
     const need=n=>{if(n<0||p+n>len)fail('NBT incompleto no level.dat.');};
     const read=(kind,n)=>{need(n);const v=d[kind](p,true);p+=n;return v;};
     const str=()=>{const n=read('getUint16',2);need(n);const s=dec.decode(b.subarray(8+p,8+p+n));p+=n;return s;};
     const count=()=>{const n=read('getInt32',4);if(n<0||n>100000)fail('Lista NBT acima do limite.');return n;};
-    function tag(t,depth=0){if(depth>64||--budget<0)fail('NBT complexo demais.');switch(t){case 1:return read('getInt8',1);case 2:return read('getInt16',2);case 3:return read('getInt32',4);case 4:need(8);p+=8;return null;case 5:return read('getFloat32',4);case 6:return read('getFloat64',8);case 7:{const n=count();need(n);p+=n;return null;}case 8:return str();case 9:{const type=read('getUint8',1),n=count();return Array.from({length:n},()=>tag(type,depth+1));}case 10:{const o=Object.create(null);while(true){const st=read('getUint8',1);if(!st)return o;const name=str();o[name]=tag(st,depth+1);} }case 11:return Array.from({length:count()},()=>read('getInt32',4));case 12:{const n=count();need(n*8);p+=n*8;return null;}default:fail('Tipo NBT desconhecido: '+t);}}
-    if(read('getUint8',1)!==10)fail('level.dat não é um mundo Bedrock compatível.');str();const meta=tag(10);if(p!==len)fail('Dados NBT extras no level.dat.');return {storage:header.getUint32(0,true),meta};
+    function tag(t,depth=0){if(depth>64||--budget<0)fail('NBT complexo demais.');switch(t){case 1:return read('getInt8',1);case 2:return read('getInt16',2);case 3:return read('getInt32',4);case 4:need(8);p+=8;return null;case 5:return read('getFloat32',4);case 6:return read('getFloat64',8);case 7:{const n=count();need(n);p+=n;return null;}case 8:return str();case 9:{const type=read('getUint8',1),n=count();return Array.from({length:n},()=>tag(type,depth+1));}case 10:{const o=Object.create(null);while(true){const st=read('getUint8',1);if(!st)return o;const name=str();if(depth===0){if(Object.prototype.hasOwnProperty.call(offsets,name))offsets[name]=null;else offsets[name]={type:st,offset:8+p};}o[name]=tag(st,depth+1);} }case 11:return Array.from({length:count()},()=>read('getInt32',4));case 12:{const n=count();need(n*8);p+=n*8;return null;}default:fail('Tipo NBT desconhecido: '+t);}}
+    if(read('getUint8',1)!==10)fail('level.dat não é um mundo Bedrock compatível.');str();const meta=tag(10);if(p!==len)fail('Dados NBT extras no level.dat.');return {storage:header.getUint32(0,true),meta,offsets};
   }
   const version = m => {const v=m.lastOpenedWithVersion;if(!Array.isArray(v)||v.length<3||!v.every(x=>Number.isInteger(x)&&x>=0))fail('Não foi possível comparar as versões dos mundos. Abra e salve ambos nos jogos de origem.');return v.slice(0,3);};
   const compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i]?1:-1;return 0;};
@@ -137,24 +137,52 @@ const Bridge = (() => {
     const uncertain=blocked.some(x=>x.startsWith('behavior_packs/')||x==='world_behavior_packs.json'||x==='world_resource_packs.json')||active.some(r=>r.kind==='behavior'&&!packs.some(p=>p.kind==='behavior'&&p.id===r.id&&same(p.version,r.version)));
     const dependencyIds=new Set(packs.flatMap(p=>p.dependencies.filter(d=>uuid(d?.uuid)).map(d=>d.uuid.toLowerCase())));
     const candidates=uncertain?[]:packs.filter(p=>p.enabled&&p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&p.legacy&&p.sky&&!dependencyIds.has(p.id)&&p.dependencies.length===0&&packs.filter(q=>q.id===p.id).length===1).map(p=>p.id);
-    return {packs,issues:[...new Set(issues)],active,candidates,disabled:[],refs};
+    return {packs,issues:[...new Set(issues)],active,candidates,disabled:[],refs,uncertain};
+  }
+  function performanceProfile(value){return ['balanced','performance'].includes(value)?value:'original';}
+  function textureHeader(data){
+    if(data.length<33)return null;
+    const d=new DataView(data.buffer,data.byteOffset,data.byteLength);
+    if(d.getUint32(0)!==0x89504e47||d.getUint32(4)!==0x0d0a1a0a||d.getUint32(8)!==13||d.getUint32(12)!==0x49484452)return null;
+    const width=d.getUint32(16),height=d.getUint32(20);
+    if(!width||!height||width>65536||height>65536)return null;
+    return {width,height,rgbaBytes:width*height*4};
+  }
+  function performanceReport(stats,addons,wm){
+    const packs=addons.packs.map(p=>({...p,textureStats:stats.packs.get(p.folder)||{count:0,rgbaBytes:0,maxTexture:null,large:[]}}));
+    const active=packs.filter(p=>p.enabled);
+    const unknownActive=addons.active.some(r=>packs.filter(p=>p.kind===r.kind&&p.id===r.id&&JSON.stringify(p.version)===JSON.stringify(r.version)).length!==1);
+    const deps=new Set(packs.flatMap(p=>p.dependencies.filter(d=>typeof d?.uuid==='string').map(d=>d.uuid.toLowerCase())));
+    const heavyCandidates=addons.uncertain||unknownActive?[]:active.filter(p=>p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&!p.dependencies.length&&!deps.has(p.id)&&packs.filter(q=>q.id===p.id).length===1&&p.textureStats.maxTexture?.rgbaBytes>=16*1048576).map(p=>p.id);
+    return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','LevelDB verificado por CRC e assinatura; não há análise interna dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
+  }
+  function tuneSimulation(files,profile,report,warnings){
+    const cap=profile==='performance'?4:profile==='balanced'?6:null;
+    if(cap===null)return;
+    const raw=files.get('level.dat'),parsed=levelMeta(raw),tag=parsed.offsets.serverChunkTickRange,before=parsed.meta.serverChunkTickRange;
+    if(!tag||tag.type!==3||!Number.isInteger(before)||before<4||before>32){warnings.push('Distância de simulação não reconhecida; mantida sem alteração.');return;}
+    if(before<=cap)return;
+    const copy=new Uint8Array(raw);new DataView(copy.buffer).setInt32(tag.offset,cap,true);
+    if(levelMeta(copy).meta.serverChunkTickRange!==cap)fail('Falha ao verificar ajuste de simulação.');
+    files.set('level.dat',copy);report.simulationChange={before,after:cap};
+    warnings.push('Simulação reduzida de '+before+' para '+cap+' chunks na nova cópia. Pode alterar alcance de fazendas e entidades.');
   }
   async function scanWorld(world,root,wm,onProgress,options={},keepFiles=false) {
-    const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();
+    const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();const stats={packs:new Map(),databaseBytes:0,databaseTables:0};
     onProgress('Verificando os dados do mundo…');
-    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}if(enc.encode(rel).length>180||rel.split('/').length>32)fail('Caminho do mundo acima do limite do PS4: '+rel);const data=await entry.read();checked++;expanded+=data.length;names.add(rel);if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}if(keepFiles||rel==='db/CURRENT'||rel==='world_behavior_packs.json'||rel==='world_resource_packs.json')files.set(rel,data);if(checked%64===0)onProgress('Verificando '+checked+' arquivos…');}
+    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}if(enc.encode(rel).length>180||rel.split('/').length>32)fail('Caminho do mundo acima do limite do PS4: '+rel);const data=await entry.read();checked++;expanded+=data.length;names.add(rel);if(rel.startsWith('db/'))stats.databaseBytes+=data.length;const folder=/^resource_packs\/[^/]+\//.exec(rel)?.[0]?.slice(0,-1);if(folder&&/\.png$/i.test(rel)&&!rel.endsWith('/pack_icon.png')){const tex=textureHeader(data);if(tex){let q=stats.packs.get(folder);if(!q){q={count:0,rgbaBytes:0,maxTexture:null,large:[]};stats.packs.set(folder,q);}q.count++;q.rgbaBytes+=tex.rgbaBytes;const item={path:rel,...tex};if(!q.maxTexture||tex.rgbaBytes>q.maxTexture.rgbaBytes)q.maxTexture=item;if(tex.rgbaBytes>=4*1048576){q.large.push(item);q.large.sort((a,b)=>b.rgbaBytes-a.rgbaBytes);if(q.large.length>10)q.large.pop();}}}if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}if(keepFiles||rel==='db/CURRENT'||rel==='world_behavior_packs.json'||rel==='world_resource_packs.json')files.set(rel,data);if(checked%64===0)onProgress('Verificando '+checked+' arquivos…');}
     const current=files.get('db/CURRENT');if(!current)fail('O mundo não contém db/CURRENT.');const manifest=dec.decode(current).trim();if(!/^MANIFEST-\d+$/.test(manifest)||!names.has('db/'+manifest))fail('O manifesto do banco de dados está ausente.');
     if(!tables)warnings.push('Mundo sem tabelas .ldb/.sst: os dados podem estar apenas no log. A estrutura interna do banco não foi validada.');
     for(const n of ['world_behavior_packs.json','world_resource_packs.json'])if(files.has(n)){let packs;try{packs=JSON.parse(dec.decode(files.get(n)));}catch{fail(n+' está danificado.');}if(!Array.isArray(packs))fail(n+' precisa conter uma lista.');if(packs.length)warnings.push('O mundo referencia complementos/texturas. Arquivos externos ou protegidos podem faltar no PS4.');}
     if(wm.meta.experiments&&Object.values(wm.meta.experiments).some(v=>v===1||v===true))warnings.push('O mundo usa recursos experimentais; a comparação de versões não garante compatibilidade.');
-    return {files,warnings:[...new Set(warnings)],tables,checked,expanded};
+    stats.databaseTables=tables;return {files,warnings:[...new Set(warnings)],tables,checked,expanded,stats};
   }
   async function inspectMap(input,onProgress=()=>{},options={}) {
     onProgress('Conferindo o ZIP do mapa…');
     const world=openZip(input),root=worldRoot(world),wm=levelMeta(await world.entries.get(root+'level.dat').read());
     const v=version(wm.meta);
-    const {warnings,tables,checked,expanded}=await scanWorld(world,root,wm,onProgress,options,false);
-    const addons=await auditPacks(world,root);return {name:String(wm.meta.LevelName||'Mundo sem nome'),worldVersion:v.join('.'),storageVersion:wm.storage,tables,checked,expanded,warnings:[...warnings,...addons.issues],root,addons};
+    const {warnings,tables,checked,expanded,stats}=await scanWorld(world,root,wm,onProgress,options,false);
+    const addons=await auditPacks(world,root);return {name:String(wm.meta.LevelName||'Mundo sem nome'),worldVersion:v.join('.'),storageVersion:wm.storage,tables,checked,expanded,warnings:[...warnings,...addons.issues],root,addons,performance:performanceReport(stats,addons,wm)};
   }
   async function inspect(worldBytes,saveBytes,onProgress=()=>{},options={}) {
     onProgress('Conferindo os arquivos ZIP…');const world=openZip(worldBytes),save=openZip(saveBytes);
@@ -170,11 +198,15 @@ const Bridge = (() => {
     if(compare(wv,sv)>0||wm.storage>sm.storage)fail('O mapa foi salvo numa versão mais recente que o modelo do PS4. Esta ferramenta não faz downgrade.');
     const min=wm.meta.MinimumCompatibleClientVersion||wm.meta.minimumCompatibleClientVersion;
     if(Array.isArray(min)&&min.length>=3&&compare(min,sv)>0)fail('O mapa exige uma versão de Minecraft superior à do modelo.');
-    const {files,warnings,tables}=await scanWorld(world,root,wm,onProgress,options,true);
+    const {files,warnings,tables,stats}=await scanWorld(world,root,wm,onProgress,options,true);
     const addons=await auditPacks(world,root);warnings.push(...addons.issues);
-    if(options.isolateLegacySky&&addons.candidates.length){const ids=new Set(addons.candidates);const list=addons.refs.resource.filter(r=>!ids.has(String(r?.pack_id).toLowerCase()));files.set('world_resource_packs.json',enc.encode(JSON.stringify(list)));addons.disabled=addons.packs.filter(p=>ids.has(p.id)).map(p=>p.name);warnings.push('Shaders de céu isolados na nova cópia: '+addons.disabled.join(', '));}
+    const performance=performanceReport(stats,addons,wm),profile=options.fromConsoleBackup?'original':performanceProfile(options.performanceProfile);performance.profile=profile;
+    const ids=new Set(!options.fromConsoleBackup&&(options.isolateLegacySky||profile!=='original')?addons.candidates:[]);
+    if(profile==='performance')for(const id of performance.heavyCandidates)ids.add(id);
+    if(ids.size){const list=addons.refs.resource.filter(r=>!ids.has(String(r?.pack_id).toLowerCase()));files.set('world_resource_packs.json',enc.encode(JSON.stringify(list)));addons.disabled=addons.packs.filter(p=>ids.has(p.id)).map(p=>p.name);warnings.push('Pacotes de recursos isolados na nova cópia: '+addons.disabled.join(', '));}
+    tuneSimulation(files,profile,performance,warnings);
     for(const [path,entry] of save.entries)if(path.startsWith(prefix+'sce_sys/')&&!path.endsWith('/')&&!ignored(path))files.set(path.slice(prefix.length),await entry.read());
-    return {files,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons};
+    return {files,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons,performance};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
