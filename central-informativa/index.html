@@ -120,7 +120,8 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
     }
   }
   function showDailyVisits() {
-    var method = window.location && window.location.origin === 'https://ct7-bx.github.io' ? 'POST' : 'GET';
+    var origin = window.location && window.location.origin;
+    var method = origin === 'https://ct7-bx.github.io' || origin === 'https://bx-hen-central-visits.4rt949zpj8.workers.dev' ? 'POST' : 'GET';
     request('https://bx-hen-central-visits.4rt949zpj8.workers.dev/visits', '', function (error, xhr) {
       var count;
       try { if (!error) { count = JSON.parse(xhr.responseText).visits; } } catch (invalid) { count = null; }
