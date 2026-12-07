@@ -1,0 +1,60 @@
+"""Exercise the real native path/SFO helpers, independent of the PS4 SDK."""
+from pathlib import Path
+import os,subprocess,tempfile,struct,random
+root=Path(__file__).resolve().parents[1]
+source=(root/'native/bx_world.c').read_text()
+path_code=source[source.index('static int safe_rel('):source.index('static int add_tree(')]
+psf_code=source[source.index('static uint16_t le16('):source.index('static int copy_tree(')]
+host='''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <unistd.h>
+#define BX_TITLE "CUSA00265"
+static int write_all(FILE* f,const void* p,size_t n){return fwrite(p,1,n,f)==n;}
+'''+path_code+psf_code+'''
+int main(int argc,char** argv){
+if(argc==3 && !strcmp(argv[1],"path"))return safe_rel(argv[2])?0:2;
+if(argc==3 && !strcmp(argv[1],"patch"))return patch_metadata(argv[2],"BedrockWorld0123456789@P1",8192)?0:2;
+return 3;}
+'''
+def sfo(title='CUSA00265'):
+    values={'TITLE_ID':title,'SAVEDATA_DIRECTORY':'BedrockWorldabcdefghij@P1','SUBTITLE':'Original','SAVEDATA_BLOCKS':1024}
+    keys=bytearray();data=bytearray();entries=bytearray()
+    for key,value in values.items():
+        raw=struct.pack('<I',value) if isinstance(value,int) else value.encode()+b'\0'
+        cap=4 if isinstance(value,int) else 128
+        entries+=struct.pack('<HHIII',len(keys),0x404 if isinstance(value,int) else 0x204,len(raw),cap,len(data))
+        keys+=key.encode()+b'\0';data+=raw+b'\0'*(cap-len(raw))
+    return b'\0PSF'+struct.pack('<4I',0x101,20+len(entries),20+len(entries)+len(keys),len(values))+entries+keys+data
+def parse(data):
+    _,kt,dt,n=struct.unpack_from('<4I',data,4);result={}
+    for i in range(n):
+        ko,fmt,ln,cap,do=struct.unpack_from('<HHIII',data,20+i*16)
+        key=data[kt+ko:data.index(0,kt+ko)].decode()
+        raw=data[dt+do:dt+do+ln]
+        result[key]=struct.unpack('<I',raw)[0] if fmt==0x404 else raw.rstrip(b'\0').decode()
+    return result
+with tempfile.TemporaryDirectory(prefix='bx-native-') as td:
+    tmp=Path(td);(tmp/'host.c').write_text(host);binary=tmp/'native-helpers'
+    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(tmp/'host.c'),'-o',str(binary)],check=True)
+    tests=0
+    for path,valid in [('level.dat',True),('db/000001.ldb',True),('behavior_packs/test/manifest.json',True),('sce_sys/',True),('../bad',False),('/user/home',False),('a/../b',False),('a//b',False),('a\\b',False),('a:b',False),('',False),('./a',False)]:
+        r=subprocess.run([str(binary),'path',path],capture_output=True);assert r.returncode==(0 if valid else 2),(path,r.stderr);tests+=1
+    target=tmp/'param.sfo';original=sfo();target.write_bytes(original)
+    subprocess.run([str(binary),'patch',str(target)],check=True)
+    result=parse(target.read_bytes());before=parse(original)
+    assert result['SAVEDATA_DIRECTORY']=='BedrockWorld0123456789@P1'
+    assert result['SAVEDATA_BLOCKS']==8192
+    assert result['SUBTITLE']==before['SUBTITLE'] and result['TITLE_ID']==before['TITLE_ID'];tests+=3
+    target.write_bytes(sfo('CUSA00744'));r=subprocess.run([str(binary),'patch',str(target)],capture_output=True);assert r.returncode==2;tests+=1
+    rng=random.Random(4321)
+    malformed=[original[:i] for i in range(0,len(original),7)]
+    for _ in range(80):
+        b=bytearray(original)
+        for _ in range(4):b[rng.randrange(len(b))]=rng.randrange(256)
+        malformed.append(bytes(b))
+    for data in malformed:
+        target.write_bytes(data);r=subprocess.run([str(binary),'patch',str(target)],capture_output=True)
+        assert r.returncode in (0,2),r.stderr.decode();tests+=1
+    print(f'{tests} native helper checks passed with AddressSanitizer/UBSan; PS4 APIs not executed.')

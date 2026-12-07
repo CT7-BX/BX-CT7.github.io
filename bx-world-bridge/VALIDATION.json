@@ -1,0 +1,12 @@
+{
+  "browser_packaging_checks": 27,
+  "native_path_sfo_checks": 171,
+  "native_sanitizers": [
+    "AddressSanitizer",
+    "UBSan"
+  ],
+  "native_overlay": "applied to pinned upstream sources",
+  "ps4_execution": "not tested",
+  "minecraft_load": "not tested",
+  "build": "pending CI"
+}
