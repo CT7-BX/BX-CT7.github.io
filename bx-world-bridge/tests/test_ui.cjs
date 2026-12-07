@@ -34,7 +34,7 @@ async function runUITests(fs,vm,platform,root) {
       if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
-      if(route==='info')return json({ok:true,version:'0.6.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
+      if(route==='info')return json({ok:true,version:'0.7.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='fscheck')return json({ok:true,passed:true,stage:'complete',errno:0});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
@@ -97,7 +97,14 @@ async function runUITests(fs,vm,platform,root) {
   await connect(t);check(!t.node('connected').hidden,'Current console code restores access after revoked automatic pairing');
   await t.click('revoke-pairs');check(!persist.has('bx-pair-v1'),'Revoke clears stale browser state');
   t=setup('model-error');await connect(t);await t.select();await t.click('test-map');
-  check(t.sends===0&&t.node('status').textContent.includes('Estrutura válida'),'Map preflight works despite inaccessible console model');
+  check(t.sends===0&&t.node('status').textContent.includes('estrutura válida'),'Map preflight works despite inaccessible console model');
+  t.node('new-world-name').value='Cópia nova';
+  t.node('new-world-name').events.input();
+  const requestsBeforeRename=t.requests.length;
+  await t.click('rename-world');
+  check(!t.node('download-renamed').hidden&&t.requests.length===requestsBeforeRename,'World rename prepares a local download without calling the console');
+  await t.select();
+  check(t.node('download-renamed').hidden,'Changing the source hides the stale renamed copy');
   await t.click('test-fs');check(t.node('status').textContent.includes('aprovado'),'Storage test presents result');
   let injectedCalls=0;
   const injected=new t.Client(key,{fetch:async(path,options)=>{injectedCalls++;return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,path,method:options.method})};}});

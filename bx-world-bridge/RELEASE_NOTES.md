@@ -1,73 +1,8 @@
-# BX World Bridge 0.6.0 — Performance Optimizer (experimental)
+# BX World Bridge 0.7.0 experimental
 
-- Diagnóstico de PNG, estimativa de memória, tamanho do banco, simulação e perfis opcionais. Preserva original, LevelDB e arquivos dos pacotes. Sem teste físico de FPS ou patch binário.
+- Diagnóstico local de manifestos v2 de .mcpack e de pacotes dentro de .mcaddon, com avisos sobre dependências e UUIDs repetidos.
+- Editor de nome para uma cópia .mcworld. O banco de dados e os complementos são preservados.
+- Diagnóstico de mapa mostra as maiores texturas PNG ativas e a quantidade de tabelas do banco.
+- Link para os pacotes e hashes publicados no GitHub.
 
-# BX World Bridge 0.5.0 — diagnóstico de add-ons (experimental)
-
-- Auditoria de manifestos, referências ativas, UUIDs, versões, dependências, subpacks, scripts, shaders legados e cubemap.
-- Modo opcional de isolamento de shaders antigos do céu em cópia nova; pacotes e dados originais preservados.
-- Testes sintéticos de isolamento e preservação. Sem garantia de execução de todos os complementos no PS4.
-
-# BX World Bridge 0.4.0 — revisão de estabilidade (experimental)
-
-- Verificação independente dos mapas e teste de armazenamento próprio do PS4.
-- Rejeição de conflitos de caminhos, sobreposição de entradas ZIP, diretórios com dados e tamanhos inconsistentes.
-- Diagnósticos separados de metadados, mapa e transporte; respostas incertas consultam recibos.
-- Otimização do CRC e redução da retenção de arquivos durante pré-verificação.
-- Testes de regressão novos. Teste físico pendente.
-
-# BX World Bridge 0.3.5 — compatibilidade da consulta de arquivos (experimental)
-
-- Alternativa a lstat indisponível no OpenOrbis: abertura sem seguir links, consulta do descritor e tamanho via seek.
-- Aplicada também ao pareamento, backup, histórico e cópia.
-- Testes forçam a alternativa em host; diagnóstico inclui errno. Ainda requer teste físico.
-
-# BX World Bridge 0.3.4 — localização do mundo (experimental)
-
-- Busca limitada e segura de level.dat e alternativa level.dat_old junto de db/CURRENT, inclusive em subpastas; rejeita ambiguidades e erros de acesso.
-- Exibe caminho, tamanho e versão do modelo, ou contagens e motivo da busca malsucedida.
-- Normaliza o arquivo de referência para validação e grava o novo mundo na pasta encontrada, com sce_sys na raiz. Não edita o original.
-- Mantém pareamento, limites e interface. Sem confirmação de compatibilidade real com Minecraft 26.34 até teste físico.
-
-# BX World Bridge 0.3.3 — modelo e pareamento (experimental)
-
-- Pareamento opcional persistente, credencial individual, reconexão no mesmo endereço, nome local, revogação individual e revogação geral usando o código atual do PS4.
-- Diagnóstico independente do modelo, erros por etapa, metadados compactados e limite elevado de 4 para 32 MiB.
-- Preserva 256 MiB compactados e 512 MiB expandidos, fila, histórico, backups e layout.
-- HTTP local sem criptografia; use apenas rede de confiança. Mudança de IP requer novo pareamento. Teste físico e montagem real no PS4 continuam pendentes.
-
-# BX World Bridge 0.3.2 — mapas maiores (experimental)
-
-- Aumenta o limite de entrada e backup compactado de 64 para 256 MiB e o limite expandido de 128 para 512 MiB.
-- Envia o ZIP preparado como Blob, evitando uma segunda montagem contígua no navegador. O receptor existente grava em blocos no disco.
-- Adiciona teste de ida e volta de um ZIP de 70 MiB, incluindo CRC.
-- O processamento do mapa ainda usa memória proporcional ao conteúdo; a capacidade efetiva e a gravação no Minecraft dependem do dispositivo, do espaço e do formato. Testes em PS4 continuam pendentes.
-- Mantém a correção de conexão da 0.3.1.
-
-Aplicativo PS4 experimental para Minecraft CUSA00265, com página hospedada no próprio console.
-
-Correção da versão 0.3.1:
-
-- Corrige o erro “Can only call Window.fetch on instances of Window” ao conectar pelo navegador.
-- Mantém o vínculo correto do fetch com a janela.
-- Adiciona verificação de conexão com um transporte que exige esse vínculo.
-
-Instale o PKG 0.3.1, reabra o aplicativo e recarregue a página pelo endereço mostrado no PS4. A página deve indicar 0.3.1. Use o código da sessão atual e mantenha a tela do aplicativo aberta.
-
-Funções da versão 0.3:
-
-- Fila de mapas e parada após o mapa atual.
-- Progresso por etapa e conferência dos arquivos copiados.
-- Registro persistente, histórico e recuperação após queda de conexão, sem repetir a mesma operação.
-- Backup completo no console e download ZIP.
-- Restauração em um novo mundo e exportação .mcworld para celular.
-- Atualização da lista de mundos, firmware informativo e relatório JSON sem o código de conexão.
-- Limpeza de transferências temporárias após reiniciar o aplicativo.
-
-Uso: tenha um mundo salvo no Minecraft e feche o jogo. Abra o PKG e, pelo celular na mesma rede, entre no endereço e digite o código mostrados no PS4. Selecione o modelo e importe seus mapas. Após a confirmação, feche o BX e teste o novo mundo no Minecraft.
-
-Limites: 256 MiB compactados por mapa/backup e 512 MiB expandidos. Não faz downgrade nem converte Java/Legacy Console. O pacote 03.43 é o alvo informado; as versões de conteúdo são comparadas a partir dos saves.
-
-As verificações automatizadas cobrem formatos, fluxo da página e persistência. A publicação só ocorre após compilar e validar a estrutura, hashes e assinaturas do PKG. **Execução real no PS4, criação/montagem de PFS e carregamento no Minecraft continuam pendentes.**
-
-Base Apollo Save Tool, GPL-3.0-or-later. Fontes correspondentes e hashes acompanham esta publicação.
+O fluxo de importação e restauração permanece disponível. Os testes automatizados usam dados sintéticos. Esta versão ainda precisa de validação no PS4 físico.

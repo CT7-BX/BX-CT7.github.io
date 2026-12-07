@@ -1,4 +1,4 @@
-# BX World Bridge 0.6.0
+# BX World Bridge 0.7.0
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -64,7 +64,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.60. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.70. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 
@@ -92,3 +92,9 @@ Analisa manifestos, UUIDs, versões, subpacks, dependências, scripts, shaders l
 ## Perfil de desempenho 0.6.0
 
 Diagnóstico de cabeçalhos PNG, estimativa RGBA, maiores texturas, tamanho do banco e tabelas. Original preserva dados; equilibrado isola shaders de céu independentes e limita simulação existente a 6; desempenho isola também recursos independentes com PNG de 16 MiB RGBA ou mais e limita simulação a 4. Não modifica LevelDB, não redimensiona atlas, não apaga entidades, não converte shaders. Cada importação cria um novo save; restauração ignora perfis. Ajustes de simulação afetam alcance de fazendas. Não é patch de executável nem benchmark em PS4. Referência: https://learn.microsoft.com/en-us/minecraft/creator/documents/simulationrenderdistanceguide .
+
+## 0.7.0 — diagnóstico local e editor de cópia
+
+O painel analisa manifestos v2 de pacotes de recursos e comportamento em .mcpack e nos .mcpack internos de um .mcaddon, incluindo dependências entre os pacotes fornecidos. O relatório não garante compatibilidade com o jogo. Mundos incorporados e outros formatos de manifesto estão fora desse diagnóstico.
+
+O editor renomeia um único mapa válido em uma nova cópia .mcworld sem compressão, limitada a 256 MiB. Preserva os bytes do banco e dos complementos e atualiza apenas LevelName e levelname.txt dentro da cópia. A verificação de estrutura pode apontar problemas na origem, mas não tenta consertar LevelDB.

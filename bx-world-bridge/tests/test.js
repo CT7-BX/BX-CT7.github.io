@@ -40,6 +40,36 @@ async function runBridgeTests(api, fs, folder) {
   check((await api.inspectMap(await read('explicit-dirs.mcworld'))).tables===1,'Valid deflated empty directory records accepted');
   const preflight=await api.inspectMap(w);
   check(preflight.worldVersion===result.worldVersion&&preflight.tables===1&&preflight.checked===expect.worldFiles.length,'Independent map preflight');
+  const renamed=await api.renameWorld(w,'Cópia do mundo 🧱');
+  const edited=api.openZip(await renamed.arrayBuffer());
+  check(api.levelMeta(await edited.entries.get('level.dat').read()).meta.LevelName==='Cópia do mundo 🧱','Rename round-trips UTF-8 NBT');
+  check(await new Blob([await edited.entries.get('levelname.txt').read()]).text()==='Cópia do mundo 🧱','Name file matches NBT');
+  for(const name of expect.worldFiles.filter(n=>n!=='level.dat'&&n!=='levelname.txt')){
+    check(Buffer.from(await edited.entries.get(name).read()).equals(Buffer.from(await original.entries.get(name).read())),'Rename preserves '+name);
+  }
+  check((await api.inspect(w,s)).name===result.name,'Rename preserves the original and its normal import');
+  await rejects(()=>api.renameWorld(w,'a\nb'),'caracteres de controle');
+  await rejects(()=>api.renameWorld(w,'é'.repeat(65)),'128 bytes');
+  await rejects(async()=>api.renameWorld(await read('bad-db.mcworld'),'Cópia'),'LevelDB');
+  const resourceId='77777777-7777-4777-8777-777777777777';
+  const behaviorId='88888888-8888-4888-8888-888888888888';
+  const moduleId='99999999-9999-4999-8999-999999999999';
+  const makePack=(uuid,type,dependencies=[])=>api.zipStore(new Map([
+    ['wrapper/manifest.json',new TextEncoder().encode(JSON.stringify({
+      format_version:2,header:{uuid,version:[1,0,0],name:type},
+      modules:[{uuid:moduleId,version:[1,0,0],type}],dependencies
+    }))]
+  ]));
+  const rp=makePack(resourceId,'resources');
+  const bp=makePack(behaviorId,'data',[{uuid:resourceId,version:[1,0,0]}]);
+  check((await api.inspectAddon(rp,'test.MCPACK')).packs[0].kind==='resource','Standalone wrapped resource pack');
+  check((await api.inspectAddon(bp,'test.mcpack')).issues.some(x=>x.includes('dependência ausente')),'Missing pack dependency is diagnosed');
+  const bundle=api.zipStore(new Map([['RP.mcpack',rp],['BP.mcpack',bp]]));
+  const addon=await api.inspectAddon(bundle,'test.mcaddon');
+  check(addon.packs.length===2&&addon.issues.length===0,'Versioned dependency resolves across bundle members');
+  const duplicate=api.zipStore(new Map([['a.mcpack',rp],['b.mcpack',rp]]));
+  check((await api.inspectAddon(duplicate,'test.mcaddon')).issues.some(x=>x.includes('UUID repetido')),'Duplicate pack IDs are diagnosed');
+  await rejects(()=>api.inspectAddon(rp,'test.mcaddon'),'arquivos .mcpack');
   await rejects(async()=>api.inspectMap(await read('bad-crc.mcworld')),'integridade');
   await rejects(async()=>api.inspectMap(await read('missing-manifest.mcworld')),'manifesto');
   await rejects(async()=>api.inspectMap(await read('two-worlds.mcworld')),'único mundo');

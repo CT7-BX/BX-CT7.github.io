@@ -94,6 +94,60 @@ const Bridge = (() => {
   const ignored=p=>p.startsWith('__MACOSX/')||p.split('/').some(s=>s==='.DS_Store'||s.startsWith('._'));
   function worldRoot(zip){const roots=[...zip.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)level\.dat$/.test(p)).map(p=>p.slice(0,-9)).filter(root=>[...zip.entries.keys()].some(p=>p.startsWith(root+'db/')&&!p.endsWith('/')));if(roots.length!==1)fail('Selecione um único mundo Bedrock com level.dat e pasta db/.');return roots[0];}
   // Analyze embedded pack metadata without executing scripts or altering source files.
+  async function inspectAddon(input, name) {
+    const archive = openZip(input);
+    const bundle = /\.mcaddon$/i.test(name);
+    if (!bundle && !/\.mcpack$/i.test(name)) fail('Selecione um .mcpack ou .mcaddon.');
+    const virtual = {entries:new Map()};
+    const issues = [];
+    let expanded = archive.total;
+    let count = 0;
+    const index = async (zip, label) => {
+      const manifests = [...zip.entries].filter(([path]) =>
+        !ignored(path) && /(^|\/)manifest\.json$/.test(path));
+      if (manifests.length !== 1) fail(label + ': esperado um único manifest.json.');
+      const [path, entry] = manifests[0];
+      if (entry.size > 1048576) fail(label + ': manifesto acima de 1 MiB.');
+      const manifest = JSON.parse(dec.decode(await entry.read()).replace(/^\uFEFF/, ''));
+      const types = Array.isArray(manifest?.modules) ? manifest.modules.map(module => module?.type) : [];
+      const resource = types.length > 0 && types.every(type => type === 'resources');
+      const behavior = types.length > 0 && types.every(type => type === 'data' || type === 'script');
+      if (!resource && !behavior) fail(label + ': tipos de módulo fora do escopo do diagnóstico.');
+      if (manifest.format_version !== 2) fail(label + ': diagnóstico disponível para manifestos de formato 2.');
+      const root = path.slice(0, -'manifest.json'.length);
+      const folder = (resource ? 'resource_packs' : 'behavior_packs') + '/pack-' + (++count);
+      for (const [file, content] of zip.entries) {
+        if (file.startsWith(root) && !file.endsWith('/') && !ignored(file)) {
+          virtual.entries.set(folder + '/' + file.slice(root.length), content);
+        }
+      }
+    };
+    if (bundle) {
+      const entries = [...archive.entries].filter(([path]) => !ignored(path));
+      const packs = entries.filter(([path]) => /\.mcpack$/i.test(path));
+      if (!packs.length || packs.length > 64) fail('O .mcaddon deve conter de 1 a 64 arquivos .mcpack.');
+      for (const [path] of entries) {
+        if (/\.mcworld$/i.test(path)) issues.push(path + ': mundo incluído, fora do diagnóstico de complementos.');
+      }
+      for (const [path, entry] of packs) {
+        const pack = openZip(await entry.read());
+        expanded += pack.total;
+        if (expanded > LIMIT) fail('O conjunto ultrapassa 512 MiB expandidos.');
+        try { await index(pack, path); }
+        catch (error) { issues.push(path + ': ' + error.message); }
+      }
+    } else {
+      await index(archive, name);
+    }
+    const audit = await auditPacks(virtual, '');
+    const seen = new Set();
+    for (const pack of audit.packs) {
+      if (seen.has(pack.id)) issues.push('UUID repetido no conjunto: ' + pack.id);
+      seen.add(pack.id);
+    }
+    return {packs:audit.packs, issues:issues.concat(audit.issues), expanded};
+  }
+
   async function auditPacks(world,root) {
     const packs=[],issues=[],active=[],refs={},blocked=[];
     const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
@@ -224,6 +278,32 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspect,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  async function renameWorld(input, name, onProgress=()=>{}) {
+    const title = name.trim();
+    const encoded = enc.encode(title);
+    if (!encoded.length || encoded.length > 128 || /[\u0000-\u001f\u007f]/.test(title) || dec.decode(encoded) !== title) {
+      fail('Use um nome de 1 a 128 bytes UTF-8, sem caracteres de controle.');
+    }
+    const world = openZip(input);
+    const root = worldRoot(world);
+    const raw = await world.entries.get(root + 'level.dat').read();
+    const parsed = levelMeta(raw);
+    const tag = parsed.offsets.LevelName;
+    if (tag?.type !== 8) fail('O nome do mundo não é uma string NBT única.');
+    const {files} = await scanWorld(world, root, parsed, onProgress, {}, true);
+    const oldEnd = tag.offset + 2 + view(raw).getUint16(tag.offset, true);
+    const copy = new Uint8Array(raw.length + encoded.length - (oldEnd - tag.offset - 2));
+    copy.set(raw.subarray(0, tag.offset));
+    view(copy).setUint16(tag.offset, encoded.length, true);
+    copy.set(encoded, tag.offset + 2);
+    copy.set(raw.subarray(oldEnd), tag.offset + 2 + encoded.length);
+    view(copy).setUint32(4, copy.length - 8, true);
+    if (levelMeta(copy).meta.LevelName !== title) fail('Falha ao conferir o nome da cópia.');
+    files.set('level.dat', copy);
+    files.set('levelname.txt', encoded);
+    const output = zipStore(files, true);
+    if (output.size > FILE_LIMIT) fail('A cópia sem compressão ultrapassa 256 MiB.');
+    return output;
+  }
+  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectAddon,inspectMap,inspect,packageSave,exportWorld,renameWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
-
