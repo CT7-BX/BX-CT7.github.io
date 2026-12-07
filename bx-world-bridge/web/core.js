@@ -93,6 +93,52 @@ const Bridge = (() => {
   const compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i]?1:-1;return 0;};
   const ignored=p=>p.startsWith('__MACOSX/')||p.split('/').some(s=>s==='.DS_Store'||s.startsWith('._'));
   function worldRoot(zip){const roots=[...zip.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)level\.dat$/.test(p)).map(p=>p.slice(0,-9)).filter(root=>[...zip.entries.keys()].some(p=>p.startsWith(root+'db/')&&!p.endsWith('/')));if(roots.length!==1)fail('Selecione um único mundo Bedrock com level.dat e pasta db/.');return roots[0];}
+  // Analyze embedded pack metadata without executing scripts or altering source files.
+  async function auditPacks(world,root) {
+    const packs=[],issues=[],active=[],refs={},blocked=[];
+    const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
+    const ver=v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isInteger(x)&&x>=0);
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const read=async p=>{const e=world.entries.get(root+p);if(!e)return null;if(e.size>1048576)throw Error('JSON acima de 1 MiB');return JSON.parse(dec.decode(await e.read()).replace(/^\uFEFF/,''));};
+    const names=[...world.entries.keys()].filter(x=>x.startsWith(root)).map(x=>x.slice(root.length));
+    for(const [kind,file] of [['resource','world_resource_packs.json'],['behavior','world_behavior_packs.json']]){
+      try{const list=await read(file);if(list!==null&&!Array.isArray(list))throw Error('lista inválida');refs[kind]=list||[];for(const r of refs[kind]){if(!r||!uuid(r.pack_id)||!ver(r.version)){issues.push('Referência inválida em '+file);blocked.push(file);continue;}active.push({kind,id:r.pack_id.toLowerCase(),version:r.version,subpack:r.subpack});}}
+      catch(e){issues.push(file+': '+e.message);blocked.push(file);refs[kind]=[];}
+    }
+    const folders=new Map();
+    for(const n of names)if(/^(resource_packs|behavior_packs)\/[^/]+\//.test(n)){const folder=n.split('/').slice(0,2).join('/');if(!folders.has(folder))folders.set(folder,[]);folders.get(folder).push(n.slice(folder.length+1));}
+    for(const [folder,content] of folders){
+      const kind=folder.startsWith('resource')?'resource':'behavior';
+      try{
+        const m=await read(folder+'/manifest.json');
+        if(!m||!m.header||!uuid(m.header.uuid)||!ver(m.header.version)||!Array.isArray(m.modules)||!m.modules.length)throw Error('manifesto ausente ou inválido');
+        const id=m.header.uuid.toLowerCase(),modules=m.modules.map(x=>x?.type),deps=Array.isArray(m.dependencies)?m.dependencies:[];
+        const modulesValid=m.modules.every(x=>x&&uuid(x.uuid)&&ver(x.version));
+        if(!modulesValid)issues.push(folder+': módulo com UUID ou versão inválida');
+        const legacy=content.some(n=>/^shaders\/(?:glsl|hlsl)\//i.test(n));
+        const sky=content.some(n=>/(^|\/)(?:sky\.(?:material|fsh|vsh|vertex|fragment)|textures\/environment\/(?:overworld_cubemap\/|sun\.png|moon_phases\.png))/i.test(n));
+        const cubes=content.filter(n=>/^textures\/environment\/overworld_cubemap\/cubemap_[0-5]\.png$/i.test(n));
+        const missing=cubes.length?[0,1,2,3,4,5].filter(i=>!cubes.some(n=>n.toLowerCase().endsWith('/cubemap_'+i+'.png'))):[];
+        const enabled=active.some(r=>r.kind===kind&&r.id===id&&same(r.version,m.header.version));
+        const pack={folder,kind,id,name:String(m.header.name||folder),version:m.header.version,modules,modulesValid,dependencies:deps,enabled,legacy,sky,missingCubemap:missing};
+        packs.push(pack);
+        if(enabled&&legacy)issues.push(pack.name+': shader GLSL/HLSL legado; compatibilidade RenderDragon não garantida.');
+        if(enabled&&missing.length)issues.push(pack.name+': faces cubemap ausentes: '+missing.join(', '));
+        if(modules.includes('script')||deps.some(d=>d?.module_name))issues.push(pack.name+': Script API requer teste na versão do console.');
+        for(const sub of Array.isArray(m.subpacks)?m.subpacks:[])if(typeof sub?.folder_name==='string'&&!content.some(n=>n.startsWith('subpacks/'+sub.folder_name+'/')))issues.push(pack.name+': subpack ausente '+sub.folder_name);
+      }catch(e){issues.push(folder+': '+e.message);blocked.push(folder);}
+    }
+    for(const r of active){
+      const matches=packs.filter(p=>p.kind===r.kind&&p.id===r.id&&same(p.version,r.version));
+      if(matches.length!==1)issues.push('Pacote ativo '+r.id+' '+r.version.join('.')+': '+(matches.length?'duplicado':'não incluído ou manifesto inválido'));
+      if(matches.length===1&&r.subpack&&!names.some(n=>n.startsWith(matches[0].folder+'/subpacks/'+r.subpack+'/')))issues.push(matches[0].name+': subpack ativo ausente '+r.subpack);
+    }
+    for(const p of packs)for(const d of p.dependencies)if(uuid(d?.uuid)&&!packs.some(q=>q.id===d.uuid.toLowerCase()&&same(q.version,d.version)))issues.push(p.name+': dependência ausente '+d.uuid);
+    const uncertain=blocked.some(x=>x.startsWith('behavior_packs/')||x==='world_behavior_packs.json'||x==='world_resource_packs.json')||active.some(r=>r.kind==='behavior'&&!packs.some(p=>p.kind==='behavior'&&p.id===r.id&&same(p.version,r.version)));
+    const dependencyIds=new Set(packs.flatMap(p=>p.dependencies.filter(d=>uuid(d?.uuid)).map(d=>d.uuid.toLowerCase())));
+    const candidates=uncertain?[]:packs.filter(p=>p.enabled&&p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&p.legacy&&p.sky&&!dependencyIds.has(p.id)&&p.dependencies.length===0&&packs.filter(q=>q.id===p.id).length===1).map(p=>p.id);
+    return {packs,issues:[...new Set(issues)],active,candidates,disabled:[],refs};
+  }
   async function scanWorld(world,root,wm,onProgress,options={},keepFiles=false) {
     const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();
     onProgress('Verificando os dados do mundo…');
@@ -108,7 +154,7 @@ const Bridge = (() => {
     const world=openZip(input),root=worldRoot(world),wm=levelMeta(await world.entries.get(root+'level.dat').read());
     const v=version(wm.meta);
     const {warnings,tables,checked,expanded}=await scanWorld(world,root,wm,onProgress,options,false);
-    return {name:String(wm.meta.LevelName||'Mundo sem nome'),worldVersion:v.join('.'),storageVersion:wm.storage,tables,checked,expanded,warnings,root};
+    const addons=await auditPacks(world,root);return {name:String(wm.meta.LevelName||'Mundo sem nome'),worldVersion:v.join('.'),storageVersion:wm.storage,tables,checked,expanded,warnings:[...warnings,...addons.issues],root,addons};
   }
   async function inspect(worldBytes,saveBytes,onProgress=()=>{},options={}) {
     onProgress('Conferindo os arquivos ZIP…');const world=openZip(worldBytes),save=openZip(saveBytes);
@@ -125,8 +171,10 @@ const Bridge = (() => {
     const min=wm.meta.MinimumCompatibleClientVersion||wm.meta.minimumCompatibleClientVersion;
     if(Array.isArray(min)&&min.length>=3&&compare(min,sv)>0)fail('O mapa exige uma versão de Minecraft superior à do modelo.');
     const {files,warnings,tables}=await scanWorld(world,root,wm,onProgress,options,true);
+    const addons=await auditPacks(world,root);warnings.push(...addons.issues);
+    if(options.isolateLegacySky&&addons.candidates.length){const ids=new Set(addons.candidates);const list=addons.refs.resource.filter(r=>!ids.has(String(r?.pack_id).toLowerCase()));files.set('world_resource_packs.json',enc.encode(JSON.stringify(list)));addons.disabled=addons.packs.filter(p=>ids.has(p.id)).map(p=>p.name);warnings.push('Shaders de céu isolados na nova cópia: '+addons.disabled.join(', '));}
     for(const [path,entry] of save.entries)if(path.startsWith(prefix+'sce_sys/')&&!path.endsWith('/')&&!ignored(path))files.set(path.slice(prefix.length),await entry.read());
-    return {files,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables};
+    return {files,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
@@ -144,6 +192,6 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,inspectMap,inspect,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspect,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

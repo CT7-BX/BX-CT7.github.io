@@ -1,3 +1,9 @@
+# BX World Bridge 0.5.0 — diagnóstico de add-ons (experimental)
+
+- Auditoria de manifestos, referências ativas, UUIDs, versões, dependências, subpacks, scripts, shaders legados e cubemap.
+- Modo opcional de isolamento de shaders antigos do céu em cópia nova; pacotes e dados originais preservados.
+- Testes sintéticos de isolamento e preservação. Sem garantia de execução de todos os complementos no PS4.
+
 # BX World Bridge 0.4.0 — revisão de estabilidade (experimental)
 
 - Verificação independente dos mapas e teste de armazenamento próprio do PS4.

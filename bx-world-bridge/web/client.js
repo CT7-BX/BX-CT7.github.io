@@ -30,11 +30,11 @@ class BXClient {
       return new Uint8Array(await response.arrayBuffer());
     } catch(e) {if(e.name==='AbortError')throw new Error('Tempo limite ao consultar o PS4. Confira a rede e o aplicativo aberto.');throw e;} finally {clearTimeout(timer);}
   }
-  async prepare(input,model,fromBackup=false) {
+  async prepare(input,model,fromBackup=false,isolateLegacySky=false) {
     this.progress({status:'preparing',message:'Lendo o modelo diretamente do PS4…'});
     const template=await this.request('template/'+encodeURIComponent(model),{timeout:180000});
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
-    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup});
+    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));
     return {result,body:Bridge.zipStore(result.files,true)};
   }

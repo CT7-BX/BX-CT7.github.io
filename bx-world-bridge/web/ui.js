@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.4.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.5.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
 let savedPair=null;
@@ -66,14 +66,15 @@ function recordError(error){
 }
 async function importOne(input,name,fromBackup=false){
   const model=$('model').value;
-  const packet=await client.prepare(input,model,fromBackup);
-  const fingerprint=Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model;
+  const isolateLegacySky=!!$('isolate-sky')?.checked&&!fromBackup;
+  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky);
+  const fingerprint=Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original');
   const recovery=lastContext?.fingerprint===fingerprint&&['pending','uncertain'].includes(lastContext.status);
   const job=recovery?lastContext.id:client.id();remember(job);
   lastContext={id:job,fingerprint,status:'pending'};
   const saveContext=()=>{try{sessionStorage.setItem('bx-last-context',JSON.stringify(lastContext));}catch{}};
   saveContext();
-  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,status:'pending'});
+  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,status:'pending'});
   try{
     const result=await client.install(model,job,packet.body,{recoverOnly:recovery});
     lastContext.status='complete';saveContext();
@@ -86,7 +87,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.4.0')throw new Error('Instale o PKG BX World Bridge 0.4.0 no PS4 para usar esta página.');
+    if(info.version!=='0.5.0')throw new Error('Instale o PKG BX World Bridge 0.5.0 no PS4 para usar esta página.');
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
@@ -142,7 +143,7 @@ $('test-map').addEventListener('click',async()=>{
         checks.push({file:file.name,ok:true,...info});
       }catch(e){bad++;checks.push({file:file.name,ok:false,error:e.message});}
     }
-    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
+    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas · '+x.addons.packs.length+' pacotes · '+x.addons.candidates.length+' shaders de céu isoláveis'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
   }finally{controls(false);}
 });
 $('test-fs').addEventListener('click',async()=>{
