@@ -429,7 +429,7 @@ const Bridge = (() => {
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'2.1.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'3.0.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -558,13 +558,120 @@ const Bridge = (() => {
     for(const [key,r] of chunks)if(r.type===1){const [dim,x,z]=key.split(',').map(Number),id=[dim,x,z].join(',');if(!coverage.has(id))coverage.set(id,{dim,x,z});}
     return {players:visible(players,'Jogador'),entities:visible(entities,'Entidade'),chunks:[...coverage.values()],tables,records,limited,warnings,scope:'Amostra de registros SST, não estado atual: MANIFEST e WAL não são reconciliados; registros obsoletos podem aparecer. Nenhuma alteração no banco.'};
   }
-  function chunkGrid(chunks,dim){
+  function chunkGrid(chunks,dim,center=null,radius=12){
     const points=chunks.filter(p=>p.dim===dim);if(!points.length)return {grid:'Nenhum subchunk observado.',count:0};
-    const first=points[0],set=new Set(points.map(p=>p.x+','+p.z)),lines=[];
-    for(let z=first.z-12;z<=first.z+12;z++){let row='';for(let x=first.x-12;x<=first.x+12;x++)row+=set.has(x+','+z)?'#':'.';lines.push(row);}
+    const first=center&&center.length===2?{x:center[0],z:center[1]}:points[0],set=new Set(points.map(p=>p.x+','+p.z)),lines=[];radius=Math.max(4,Math.min(32,Math.round(radius)));
+    for(let z=first.z-radius;z<=first.z+radius;z++){let row='';for(let x=first.x-radius;x<=first.x+radius;x++)row+=set.has(x+','+z)?'#':'.';lines.push(row);}
     return {grid:lines.join('\n'),count:points.length,center:[first.x,first.z]};
   }
 
-  return {parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+
+  // Strict, bounded reconciliation of classic LevelDB version edits and journals.
+  // Unsupported extensions, missing files and truncation prevent writeback.
+  function concatBytes(parts){const n=parts.reduce((s,p)=>s+p.length,0);if(n>LIMIT)fail('Dados acima do limite.');const b=new Uint8Array(n);let p=0;for(const v of parts){b.set(v,p);p+=v.length;}return b;}
+  function vint(n){if(!Number.isSafeInteger(n)||n<0)fail('Varint inválido.');const a=[];do{const v=n%128;n=Math.floor(n/128);a.push(v+(n?128:0));}while(n);return Uint8Array.from(a);}
+  function sliceField(b,p,max=2*1048576){const n=varNum(b,p);if(n>max||n>b.length-p.p)fail('Campo LevelDB truncado ou acima do limite.');const v=b.subarray(p.p,p.p+n);p.p+=n;return v;}
+  function fixed64(b,at){if(at+8>b.length)fail('Inteiro LevelDB truncado.');const d=view(b),n=d.getUint32(at,true)+d.getUint32(at+4,true)*4294967296;if(!Number.isSafeInteger(n))fail('Sequência acima do limite seguro.');return n;}
+  function* journalRecords(raw){
+    const b=u8(raw),d=view(b);let p=0,parts=[],length=0,fragmented=false;
+    while(p<b.length){
+      const remaining=32768-p%32768,available=Math.min(remaining,b.length-p);
+      if(available<7){if(b.subarray(p,p+available).some(v=>v!==0))fail('Cauda de journal incompleta.');p+=available;continue;}
+      const crc=d.getUint32(p,true),n=d.getUint16(p+4,true),type=b[p+6];
+      if(!crc&&!n&&!type){if(b.subarray(p,p+available).some(v=>v!==0))fail('Preenchimento de journal inválido.');p+=available;continue;}
+      if(n>available-7||type<1||type>4)fail('Fragmento de journal inválido.');
+      const data=b.subarray(p+7,p+7+n),actual=crc32c(concatBytes([Uint8Array.of(type),data]));
+      if(((((actual>>>15)|(actual<<17))+0xa282ead8)>>>0)!==crc)fail('CRC32C do journal inválido.');p+=7+n;
+      if(type===1){if(fragmented)fail('Journal com fragmentação inválida.');yield data;}
+      else if(type===2){if(fragmented)fail('Início de journal repetido.');fragmented=true;parts=[data];length=n;}
+      else{if(!fragmented)fail('Fragmento sem início.');parts.push(data);length+=n;if(length>16*1048576)fail('Registro de journal acima do limite.');if(type===4){yield concatBytes(parts);fragmented=false;parts=[];length=0;}}
+    }
+    if(fragmented)fail('Journal termina com registro incompleto.');
+  }
+  function manifestState(raw){
+    const files=new Map();let log=null,previous=0,last=null,next=null,comparator=null,edits=0;
+    for(const b of journalRecords(raw)){if(++edits>100000)fail('MANIFEST acima do limite de registros.');const p={p:0};
+      while(p.p<b.length){const t=varNum(b,p);if(t===1){comparator=dec.decode(sliceField(b,p,256));if(comparator!=='leveldb.BytewiseComparator')fail('Comparador desconhecido.');}
+        else if(t===2)log=varNum(b,p);else if(t===3)next=varNum(b,p);else if(t===4)last=varNum(b,p);else if(t===9)previous=varNum(b,p);
+        else if(t===5){const l=varNum(b,p);if(l>6)fail('Nível inválido.');sliceField(b,p,65536);}
+        else if(t===6){const l=varNum(b,p),n=varNum(b,p);if(l>6)fail('Nível inválido.');files.delete(l+':'+n);}
+        else if(t===7){const l=varNum(b,p),n=varNum(b,p),size=varNum(b,p);if(l>6||!n||size<48||size>LIMIT)fail('Tabela no MANIFEST inválida.');sliceField(b,p,65536);sliceField(b,p,65536);files.set(l+':'+n,{number:n,size});}
+        else fail('Extensão do MANIFEST não reconhecida: '+t);
+      }
+    }
+    if(comparator===null||log===null||last===null||next===null||!next||log>=next||previous>=next)fail('MANIFEST sem metadados obrigatórios.');
+    const numbers=new Set();for(const f of files.values()){if(f.number>=next||numbers.has(f.number))fail('Numeração de tabelas inconsistente.');numbers.add(f.number);}
+    return {log,previous,last,next,files:[...files.values()]};
+  }
+  function* batchRecords(b){
+    if(b.length<12)fail('WriteBatch truncado.');const seq=fixed64(b,0),count=view(b).getUint32(8,true),p={p:12};if(count>200000||!Number.isSafeInteger(seq+count))fail('WriteBatch acima do limite.');
+    for(let i=0;i<count;i++){if(p.p>=b.length)fail('WriteBatch truncado.');const type=b[p.p++];if(type!==0&&type!==1)fail('Tipo de WriteBatch não suportado.');const key=sliceField(b,p,65536),value=type===1?sliceField(b,p,16*1048576):new Uint8Array(0);yield {key,value,type,seq:seq+i};}
+    if(p.p!==b.length)fail('WriteBatch contém bytes extras.');
+  }
+  async function resolveDatabase(zip,root){
+    const curr=zip.entries.get(root+'db/CURRENT');if(!curr||curr.size>128)fail('CURRENT ausente ou inválido.');
+    const name=dec.decode(await curr.read()).trim();if(!/^MANIFEST-\d+$/.test(name))fail('CURRENT inválido.');
+    const mf=zip.entries.get(root+'db/'+name);if(!mf||mf.size>16*1048576)fail('MANIFEST ausente ou grande demais.');
+    const state=manifestState(await mf.read()),tables=[],logs=[],available=new Map();
+    for(const [path,e] of zip.entries){if(!path.startsWith(root+'db/'))continue;const m=/^(\d+)\.(ldb|sst|log)$/.exec(path.slice((root+'db/').length));if(!m)continue;const number=Number(m[1]);if(!Number.isSafeInteger(number))fail('Número de arquivo inválido.');if(m[2]==='log'){if(number>=state.log||number===state.previous)logs.push({path,e,number});}else{if(available.has(number))fail('Tabela duplicada.');available.set(number,{path,e});}}
+    for(const f of state.files){const found=available.get(f.number);if(!found||found.e.size!==f.size)fail('Tabela ativa ausente ou com tamanho divergente: '+f.number);tables.push(found);}
+    logs.sort((a,b)=>a.number-b.number);if(new Set(logs.map(l=>l.number)).size!==logs.length)fail('WAL duplicado.');
+    return {state,tables,logs};
+  }
+  async function scanCurrent(input,onProgress=()=>{},onlyKey=null){
+    const zip=openZip(input),root=worldRoot(zip),db=await resolveDatabase(zip,root),budget={bytes:256*1048576,blocks:50000};
+    const players=new Map(),entities=new Map(),chunks=new Map();let records=0,maxSeq=db.state.last,retained=0,tables=0,walBytes=0,limited=false;
+    const target=onlyKey===null?null:enc.encode(onlyKey);
+    function add(map,id,r,limit,keep=true){
+      const old=map.get(id);if(old&&old.seq===r.seq){if(old.type!==r.type||(keep&&r.type&&(!old.raw||old.raw.length!==r.value.length||!old.raw.every((x,i)=>x===r.value[i]))))fail('Registros conflitantes na mesma sequência.');return;}
+      if(old&&old.seq>r.seq)return;if(!old&&map.size>=limit){limited=true;return;}
+      const size=keep&&r.type?r.value.length:0;if(size>2*1048576||retained-(old?.raw?.length||0)+size>16*1048576){limited=true;return;}
+      retained+=size-(old?.raw?.length||0);map.set(id,{seq:r.seq,type:r.type,raw:size?new Uint8Array(r.value):null});
+    }
+    function consume(r){
+      if(++records>2000000)fail('Limite de registros atingido.');maxSeq=Math.max(maxSeq,r.seq);
+      const k=r.key;if(target){if(k.length===target.length&&target.every((v,i)=>v===k[i]))add(players,onlyKey,r,1);return;}
+      const head=new TextDecoder().decode(k.subarray(0,Math.min(k.length,80)));
+      if(head==='~local_player'||head.startsWith('player_')||head.startsWith('legacy_console_player_'))add(players,head,r,64);
+      else if(k.length===19&&head.startsWith('actorprefix'))add(entities,hexKey(k),r,256);
+      else if((k.length===10||k.length===14)&&k[k.length-2]===47){const d=view(k),x=d.getInt32(0,true),z=d.getInt32(4,true),dim=k.length===14?d.getInt32(8,true):0;if(Math.abs(x)<=1875000&&Math.abs(z)<=1875000&&dim>=0&&dim<=1024)add(chunks,[dim,x,z,k[k.length-1]].join(','),r,100000,false);}
+    }
+    if(db.tables.length>512||db.logs.length>128)fail('Banco acima do limite de análise.');
+    for(const {e} of db.tables){for await(const r of tableRecords(await e.read(),budget))consume(r);if(++tables%8===0)onProgress('Tabelas ativas: '+tables+' / '+db.tables.length);}
+    for(const {e} of db.logs){walBytes+=e.size;if(walBytes>64*1048576)fail('WAL acima do limite de análise.');for(const b of journalRecords(await e.read()))for(const r of batchRecords(b))consume(r);}
+    const warnings=[];const visible=(map)=>[...map].filter(([,r])=>r.type===1&&r.raw).flatMap(([id,r])=>{try{return [{id,sequence:r.seq,summary:playerSummary(r.raw),raw:r.raw}];}catch(e){warnings.push(id+': '+e.message);return [];}});
+    const coverage=new Map();for(const [key,r] of chunks)if(r.type===1){const [dim,x,z]=key.split(',').map(Number),id=[dim,x,z].join(',');coverage.set(id,{dim,x,z});}
+    return {players:visible(players),entities:visible(entities),chunks:[...coverage.values()],tables,records,limited,warnings,maxSeq,db,zip,root,scope:'Tabelas ativas e WAL reconciliados por sequência, formato clássico reconhecido. Visualização de cobertura, não terreno.'};
+  }
+  function appendJournal(old,record){
+    const parts=[old];let offset=old.length,p=0,first=true;
+    while(p<record.length){let room=32768-offset%32768;if(room<7){parts.push(new Uint8Array(room));offset+=room;room=32768;}
+      const n=Math.min(room-7,record.length-p),last=p+n===record.length,type=first?(last?1:2):(last?4:3),data=record.subarray(p,p+n),h=new Uint8Array(7),d=view(h),crc=crc32c(concatBytes([Uint8Array.of(type),data]));
+      d.setUint32(0,(((crc>>>15)|(crc<<17))+0xa282ead8)>>>0,true);d.setUint16(4,n,true);h[6]=type;parts.push(h,data);offset+=7+n;p+=n;first=false;
+    }
+    return concatBytes(parts);
+  }
+  function oneBatch(key,value,seq){const h=new Uint8Array(12),d=view(h);d.setUint32(0,seq%4294967296,true);d.setUint32(4,Math.floor(seq/4294967296),true);d.setUint32(8,1,true);return concatBytes([h,Uint8Array.of(1),vint(key.length),key,vint(value.length),value]);}
+  async function writePlayerCopy(input,id,expectedSeq,edits,onProgress=()=>{}){
+    // Only exact local player key supported for experimental writeback.
+    if(id!=='~local_player')fail('Gravação experimental disponível apenas para ~local_player.');
+    const s=await scanCurrent(input,onProgress,id),r=s.players[0];
+    if(s.limited||!r||r.sequence!==expectedSeq)fail('Registro atual não confirmado. Nenhuma alteração aplicada.');
+    if(s.db.logs.length!==1||s.db.logs[0].number!==s.db.state.log||!s.db.state.log||s.db.state.previous!==0||s.db.state.log>=s.db.state.next)fail('O banco precisa ter exatamente um WAL ativo reconhecido; edição recusada.');
+    if(!Object.keys(edits||{}).length)fail('Nenhuma edição selecionada.');
+    const replacement=editPlayerRecord(r.raw,edits);if(replacement.every((v,i)=>v===r.raw[i]))fail('Nenhuma alteração efetiva.');
+    const seq=s.maxSeq+1;if(!Number.isSafeInteger(seq))fail('Sequência fora do limite.');
+    const wal=s.db.logs[0],original=await wal.e.read(),updated=appendJournal(original,oneBatch(enc.encode(id),replacement,seq));
+    if(updated.length>64*1048576)fail('WAL de saída acima do limite.');
+    let found=false;for(const b of journalRecords(updated))for(const rec of batchRecords(b))if(rec.seq===seq&&hexKey(rec.key)===hexKey(enc.encode(id))&&rec.type===1&&rec.value.length===replacement.length&&rec.value.every((v,i)=>v===replacement[i]))found=true;
+    if(!found)fail('Verificação da alteração falhou.');
+    const files=new Map(),reuse=new Map();
+    for(const [path,e] of s.zip.entries){if(!path.startsWith(s.root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(s.root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/'))continue;const data=path===wal.path?updated:await e.read();files.set(rel,data);if(path!==wal.path)reuse.set(rel,{entry:e,data});}
+    const bytes=zipStore(files,true,reuse);if(bytes.size>FILE_LIMIT)fail('Cópia acima do limite de importação.');
+    const verify=await scanCurrent(await bytes.arrayBuffer(),onProgress,id),v=verify.players[0];if(verify.limited||!v||v.sequence!==seq||v.raw.length!==replacement.length||!v.raw.every((x,i)=>x===replacement[i]))fail('A releitura da cópia não confirmou a edição.');
+    return {bytes,sequence:seq,summary:v.summary,changedFile:wal.path.slice(s.root.length)};
+  }
+
+  return {journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

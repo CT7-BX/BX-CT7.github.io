@@ -1,3 +1,12 @@
+# BX World Bridge 3.0.0 Classic — Ultimate Studio (experimental)
+
+- Reconcile supported MANIFEST and WAL records.
+- Experimental local-player edit in an independent MCWORLD, with verification and conservative refusal paths.
+- Center/zoom chunk coverage and light/dark mode.
+- Existing transport fallback and source backup preserved.
+
+No real PS4 validation. No claim that all 70 roadmap items are complete.
+
 # BX World Bridge 2.1.0 Classic — Advanced World Editor (experimental)
 
 Bounded immutable SST reader, observed player/actor records, dimension coverage grid, independent NBT record edits/export. No MANIFEST/WAL reconciliation, writeback or construction transfer; physical PS4 validation pending.

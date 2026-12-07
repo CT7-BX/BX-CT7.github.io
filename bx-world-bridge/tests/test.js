@@ -160,6 +160,18 @@ async function runBridgeTests(api, fs, folder) {
   const g=api.chunkGrid([{dim:0,x:3,z:4},{dim:1,x:8,z:9}],0);check(g.count===1&&g.grid.split('\n')[12][12]==='#','2D coverage grid filters dimension');
   const corrupt=Buffer.from(tab);corrupt[5]^=1;const wrong=[];try{for await(const v of api.tableRecords(new Uint8Array(corrupt),{bytes:1048576,blocks:10}))wrong.push(v);}catch(e){check(e.message.includes('CRC32C'),'Corrupt block refused');}
   check(wrong.length===0,'Corrupt table did not return player');
+  const dbMap=new Map(f);for(const key of [...dbMap.keys()])if(key.startsWith('db/'))dbMap.delete(key);
+  const manifest=Buffer.concat([vv(1),vv(26),Buffer.from('leveldb.BytewiseComparator'),vv(2),vv(10),vv(3),vv(100),vv(4),vv(1),vv(7),vv(0),vv(9),vv(tab.length),vv(ik.length),ik,vv(ik.length),ik]);
+  dbMap.set('db/CURRENT',enc.encode('MANIFEST-000001\n'));dbMap.set('db/MANIFEST-000001',api.appendJournal(new Uint8Array(0),new Uint8Array(manifest)));dbMap.set('db/000009.ldb',new Uint8Array(tab));
+  const record2=api.editPlayerRecord(new Uint8Array(record),{level:12}),batch=api.oneBatch(enc.encode('~local_player'),record2,2);
+  dbMap.set('db/000010.log',api.appendJournal(new Uint8Array(0),batch));
+  const source=api.zipStore(dbMap),current=await api.scanCurrent(source);check(current.players[0].summary.level===12&&current.players[0].sequence===2,'WAL supersedes active SST');
+  const editedWorld=await api.writePlayerCopy(source,'~local_player',2,{level:45});const reread=await api.scanCurrent(await editedWorld.bytes.arrayBuffer());
+  check(reread.players[0].summary.level===45&&reread.players[0].sequence===3,'World writeback via WAL copy and re-read');
+  check((await api.scanCurrent(source)).players[0].summary.level===12,'Original map unchanged');
+  await rejects(()=>api.writePlayerCopy(source,'~local_player',1,{level:50}),'Registro atual');
+  const broken=new Map(dbMap);broken.delete('db/000009.ldb');await rejects(()=>api.scanCurrent(api.zipStore(broken)),'Tabela ativa ausente');
+  const long=new Uint8Array(70000);long.fill(42);const journal=api.appendJournal(new Uint8Array(0),long);const reconstructed=[...api.journalRecords(journal)];check(reconstructed.length===1&&reconstructed[0].length===long.length&&reconstructed[0].every(x=>x===42),'Fragmented WAL round trip');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

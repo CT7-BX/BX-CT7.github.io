@@ -1,20 +1,21 @@
 {
-  "version": "2.1.0",
-  "base": "2.0.0-classic",
+  "version": "3.0.0",
+  "base": "2.1.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "implemented": [
-    "bounded SST reader with CRC32C",
-    "candidate player and actor NBT",
-    "dimension coverage grid",
-    "standalone edited NBT export"
+    "bounded MANIFEST/WAL reconciliation",
+    "single-active-WAL experimental local player writeback",
+    "chunk coverage center/radius",
+    "light/dark theme"
   ],
   "pending": [
-    "MANIFEST/WAL reconciliation",
-    "world writeback",
+    "full NBT item insertion",
+    "terrain rendering",
     "construction transfer",
-    "terrain renderer",
-    "dimension mutation"
+    "large streaming maps",
+    "general repair",
+    "automatic updates"
   ],
   "limits": {
     "inputMiB": 320,
