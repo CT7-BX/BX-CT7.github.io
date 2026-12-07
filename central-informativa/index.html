@@ -26,6 +26,7 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
 <li><a href="#bugs">Bugs</a></li>
 <li><a href="#atualizacoes">Atualizações e créditos</a></li>
 </ul></nav>
+<p id="daily-visits" role="status">Visitas à central hoje: consultando…</p>
 <p id="connection-status" role="status">O estado da rede pode ser consultado abaixo.</p>
 <noscript>Ative o JavaScript para executar os diagnósticos. Os guias e links continuam disponíveis.</noscript>
 <section id="sistema"><h2>Versão do sistema</h2>
@@ -67,7 +68,7 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
 <p id="report-result" role="status"></p>
 <a href="https://github.com/CT7-BX/BX-CT7.github.io/issues/new">Abrir formulário do GitHub</a></section>
 <section id="atualizacoes"><h2>Histórico de atualizações do BX-HEN</h2>
-<ul><li>Recuperação de falhas nos diagnósticos de rede e integridade, com suporte a leituras parciais de controles.</li><li>Navegação por seção, indicador de rede e seleção do relatório para copiar.</li><li>Central informativa · diagnóstico local, fontes e orientação de backup.</li><li>BX-HEN 0.2 · painel com catálogo e histórico de testes.</li></ul>
+<ul><li>Contador diário de visitas à central, no horário de Brasília.</li><li>Recuperação de falhas nos diagnósticos de rede e integridade, com suporte a leituras parciais de controles.</li><li>Navegação por seção, indicador de rede e seleção do relatório para copiar.</li><li>Central informativa · diagnóstico local, fontes e orientação de backup.</li><li>BX-HEN 0.2 · painel com catálogo e histórico de testes.</li></ul>
 <a href="https://github.com/CT7-BX/BX-CT7.github.io/commits/main/">Histórico de commits do projeto</a>
 <h3>Créditos e fontes</h3>
 <p>BX-HEN é mantido por <a href="https://github.com/CT7-BX/BX-CT7.github.io">CT7-BX</a>. As notas de firmware e as orientações de backup vêm do suporte PlayStation. As versões de aplicativos vêm dos repositórios dos mantenedores.</p></section>
@@ -90,7 +91,7 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
   window.addEventListener('online', showConnection, false);
   window.addEventListener('offline', showConnection, false);
   showConnection();
-  function request(url, type, callback) {
+  function request(url, type, callback, method) {
     var xhr;
     var completed = false;
     var timeout = window.setTimeout(function () {
@@ -105,18 +106,30 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
     }
     try {
       xhr = new XMLHttpRequest();
-      xhr.open('GET', url, true);
+      xhr.open(method || 'GET', url, true);
+      if (method === 'POST') { xhr.setRequestHeader('Content-Type', 'text/plain;charset=UTF-8'); }
       if (type) { xhr.responseType = type; }
       xhr.onload = function () {
         finish(xhr.status >= 200 && xhr.status < 300 ? null : 'Resposta HTTP ' + xhr.status + '.');
       };
       xhr.onerror = function () { finish('Falha de conexão ou acesso bloqueado pelo navegador.'); };
       xhr.onabort = function () { finish('Requisição interrompida.'); };
-      xhr.send();
+      xhr.send(method === 'POST' ? 'visit' : null);
     } catch (error) {
       finish('Requisição indisponível neste navegador.');
     }
   }
+  function showDailyVisits() {
+    var method = window.location && window.location.origin === 'https://ct7-bx.github.io' ? 'POST' : 'GET';
+    request('https://bx-hen-central-visits.4rt949zpj8.workers.dev/visits', '', function (error, xhr) {
+      var count;
+      try { if (!error) { count = JSON.parse(xhr.responseText).visits; } } catch (invalid) { count = null; }
+      show('daily-visits', typeof count === 'number' && count >= 0 && count % 1 === 0
+        ? 'Visitas à central hoje: ' + count + ' (horário de Brasília)'
+        : 'Contador de visitas indisponível.');
+    }, method);
+  }
+  showDailyVisits();
   var match = /PlayStation 4[ /]+(\d{1,3}\.\d{2,3})(?=[; )]|$)/i.exec(navigator.userAgent);
   function recognize() {
     var version = element('firmware').value.replace(/^\s+|\s+$/g, '');
