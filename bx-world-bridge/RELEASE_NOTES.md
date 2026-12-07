@@ -1,3 +1,11 @@
+# BX World Bridge 0.3.2 — mapas maiores (experimental)
+
+- Aumenta o limite de entrada e backup compactado de 64 para 256 MiB e o limite expandido de 128 para 512 MiB.
+- Envia o ZIP preparado como Blob, evitando uma segunda montagem contígua no navegador. O receptor existente grava em blocos no disco.
+- Adiciona teste de ida e volta de um ZIP de 70 MiB, incluindo CRC.
+- O processamento do mapa ainda usa memória proporcional ao conteúdo; a capacidade efetiva e a gravação no Minecraft dependem do dispositivo, do espaço e do formato. Testes em PS4 continuam pendentes.
+- Mantém a correção de conexão da 0.3.1.
+
 Aplicativo PS4 experimental para Minecraft CUSA00265, com página hospedada no próprio console.
 
 Correção da versão 0.3.1:
@@ -20,7 +28,7 @@ Funções da versão 0.3:
 
 Uso: tenha um mundo salvo no Minecraft e feche o jogo. Abra o PKG e, pelo celular na mesma rede, entre no endereço e digite o código mostrados no PS4. Selecione o modelo e importe seus mapas. Após a confirmação, feche o BX e teste o novo mundo no Minecraft.
 
-Limites: 64 MiB compactados por mapa/backup e 128 MiB expandidos. Não faz downgrade nem converte Java/Legacy Console. O pacote 03.43 é o alvo informado; as versões de conteúdo são comparadas a partir dos saves.
+Limites: 256 MiB compactados por mapa/backup e 512 MiB expandidos. Não faz downgrade nem converte Java/Legacy Console. O pacote 03.43 é o alvo informado; as versões de conteúdo são comparadas a partir dos saves.
 
 As verificações automatizadas cobrem formatos, fluxo da página e persistência. A publicação só ocorre após compilar e validar a estrutura, hashes e assinaturas do PKG. **Execução real no PS4, criação/montagem de PFS e carregamento no Minecraft continuam pendentes.**
 

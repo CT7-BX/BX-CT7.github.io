@@ -15,7 +15,8 @@ async function runUITests(fs,vm,platform,root) {
     const node=id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id);};
     const json=value=>({ok:true,headers:{get:()=> 'application/json'},json:async()=>value});
     const file=value=>({ok:true,headers:{get:()=> 'application/zip'},arrayBuffer:async()=>value.buffer.slice(value.byteOffset,value.byteOffset+value.length)});
-    function XHR(){this.upload={};this.open=(method,path)=>{this.path=path;requests.push({method,path});};this.setRequestHeader=()=>{};this.send=data=>{
+    function XHR(){this.upload={};this.open=(method,path)=>{this.path=path;requests.push({method,path});};this.setRequestHeader=()=>{};this.send=async data=>{
+      data=new Uint8Array(await data.arrayBuffer());
       sends++;const id=this.path.split('/').pop();const zip=api.openZip(data);
       check(zip.entries.has('level.dat')&&zip.entries.has('db/CURRENT'),'Native upload must be a flat Bedrock world');
       check(![...zip.entries.keys()].some(p=>p.startsWith('PS4/')),'USB export folders must not be sent to native installer');
@@ -29,7 +30,7 @@ async function runUITests(fs,vm,platform,root) {
     const fetch=async(path,opts={})=>{
       requests.push({method:opts.method||'GET',path});
       const route=path.slice(('/api/'+key+'/').length);
-      if(route==='info')return json({ok:true,version:'0.3.1',firmware:'13.53',titleId:'CUSA00265'});
+      if(route==='info')return json({ok:true,version:'0.3.2',firmware:'13.53',titleId:'CUSA00265'});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
       if(route==='backups')return json({ok:true,backups:stored});

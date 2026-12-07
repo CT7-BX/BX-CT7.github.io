@@ -38,7 +38,7 @@ start='''\t/* BX opens its local receiver after all Apollo services are initiali
 s=s.replace('#include "saves.h"','#include "saves.h"\n#include "bx_world.h"',1).replace(anchor,start+anchor)
 s=s.replace('update_callback(!apollo_config.update);','/* BX uses explicit package updates. */')
 p.write_text(s)
-p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 00.31').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
+p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 00.32').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
 # Preserve the upstream credits and license while separating this fork's data.
 for p in (apollo/'include').glob('*.h'):
     s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')

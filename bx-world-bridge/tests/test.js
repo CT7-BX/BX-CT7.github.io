@@ -27,6 +27,16 @@ async function runBridgeTests(api, fs, folder) {
   await rejects(async()=>api.inspect(await read('two-worlds.mcworld'),s),'único mundo');
   await rejects(async()=>api.inspect(await read('bad-crc.mcworld'),s),'integridade');
   check(api.crc32(new TextEncoder().encode('123456789'))===0xcbf43926,'Known CRC32 vector');
+  check(api.limits.input===256*1048576&&api.limits.expanded===512*1048576,'New archive limits');
+  {
+    const files=new Map([['large.bin',new Uint8Array(70*1048576)]]);
+    files.get('large.bin')[70*1048576-1]=42;
+    const large=api.zipStore(files,true);
+    check(large.size>64*1048576,'Blob archive exceeds former cap');
+    const parsed=api.openZip(await large.arrayBuffer());
+    const data=await parsed.entries.get('large.bin').read();
+    check(data.length===70*1048576&&data[data.length-1]===42,'70 MiB entry round-trip and CRC');
+  }
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

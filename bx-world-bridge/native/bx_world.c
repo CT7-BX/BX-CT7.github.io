@@ -30,7 +30,8 @@
 #define BX_TITLE "CUSA00265"
 #define BX_PORT 8087
 #define BX_ROOT "/data/bx-world/"
-#define BX_MAX_BYTES (128ULL*1024*1024)
+#define BX_MAX_INPUT (256ULL*1024*1024)
+#define BX_MAX_BYTES (512ULL*1024*1024)
 #define BX_MAX_ZIP (BX_MAX_BYTES+4*1024*1024)
 #define BX_MAX_FILES 12000
 static pthread_mutex_t bx_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -72,7 +73,7 @@ static int extract_checked(const char* zip_path,const char* dest,uint64_t* expan
 {zip_t* z=zip_open(zip_path,ZIP_RDONLY|ZIP_CHECKCONS,NULL);if(!z)return 0;zip_int64_t count=zip_get_num_entries(z,0);int ok=count>0&&count<=BX_MAX_FILES;uint64_t total=0;unsigned char buf[8192];
  for(zip_uint64_t i=0;ok&&i<(zip_uint64_t)count;i++){
   zip_stat_t st;zip_stat_init(&st);if(zip_stat_index(z,i,0,&st)||!safe_rel(st.name)||st.encryption_method!=ZIP_EM_NONE||(st.comp_method!=ZIP_CM_STORE&&st.comp_method!=ZIP_CM_DEFLATE)||st.size>BX_MAX_BYTES){ok=0;break;}
-  total+=st.size;if(total>BX_MAX_BYTES){ok=0;break;}zip_uint8_t os;zip_uint32_t attr;if(zip_file_get_external_attributes(z,i,0,&os,&attr)==0&&os==ZIP_OPSYS_UNIX&&((attr>>16)&0170000)==0120000){ok=0;break;}
+  if(st.size>BX_MAX_BYTES-total){ok=0;break;}total+=st.size;if(total>BX_MAX_BYTES){ok=0;break;}zip_uint8_t os;zip_uint32_t attr;if(zip_file_get_external_attributes(z,i,0,&os,&attr)==0&&os==ZIP_OPSYS_UNIX&&((attr>>16)&0170000)==0120000){ok=0;break;}
   for(zip_uint64_t j=0;j<i;j++)if(!strcmp(st.name,zip_get_name(z,j,0))){ok=0;break;}if(!ok)break;
   if(skip_sony&&(!strcmp(st.name,"sce_sys")||!strncmp(st.name,"sce_sys/",8)))continue;
   char path[512];if(snprintf(path,sizeof(path),"%s%s",dest,st.name)>=(int)sizeof(path)){ok=0;break;}size_t len=strlen(st.name);if(st.name[len-1]=='/'){if(mkdirs(path)<0)ok=0;continue;}
@@ -180,7 +181,7 @@ static int create_backup(save_entry_t* model,const char* id)
     if(ok)ok=add_tree(z,base,"",0,ZIP_CM_DEFLATE);
     if(z){if(ok){if(zip_close(z)){zip_discard(z);ok=0;}}else zip_discard(z);}
     if(!orbis_SaveUmount(mount))ok=0;
-    struct stat st;if(ok&&(stat(pending,&st)||st.st_size>64*1024*1024))ok=0;
+    struct stat st;if(ok&&(stat(pending,&st)||(uint64_t)st.st_size>BX_MAX_INPUT))ok=0;
     if(ok)ok=rename(pending,path)==0;
     if(!ok)unlink(pending);
     return ok;
@@ -277,7 +278,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.1\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.2\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -299,7 +300,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.1\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":67108864,\"expandedLimit\":134217728,\"consoleTest\":\"pending\"}",firmware);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.2\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\"}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"history"))return history_reply(res);
@@ -333,7 +334,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     if(!model){answer=error_reply(res,"Mundo modelo nao encontrado. Atualize a lista.");goto unlock;}
     if(is_backup){
         if(create_backup(model,id)){char json[160];snprintf(json,sizeof(json),"{\"ok\":true,\"backupId\":\"%s\"}",id);answer=reply(res,json,".json");}
-        else answer=error_reply(res,"Falha no backup. Limites: 64 MiB compactados e 128 MiB expandidos.");
+        else answer=error_reply(res,"Falha no backup. Limites: 256 MiB compactados e 512 MiB expandidos.");
         goto unlock;
     }
     char nonce[33],job[256],upload[300],stage[300],modelzip[300];
@@ -406,7 +407,7 @@ void bx_world_open(list_t* saves)
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.3.1 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.3.2 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }

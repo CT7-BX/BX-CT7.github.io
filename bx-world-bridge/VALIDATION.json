@@ -1,15 +1,14 @@
 {
-  "version": "0.3.1",
-  "format_checks": 27,
-  "controller_checks": 34,
-  "native_metadata_checks": 171,
-  "durable_state_suite": "passed: restart recovery, no replay, phase order, corrupt receipts, concurrent admission",
-  "sanitizers": [
-    "AddressSanitizer",
-    "UBSan"
-  ],
+  "version": "0.3.2",
+  "format_checks": "pending CI (includes 70 MiB round-trip)",
+  "controller_checks": "pending CI",
+  "native_metadata_checks": "pending CI",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "minecraft_load": "not tested",
-  "connection_regression": "Window receiver required by fetch; injected transports retained"
+  "connection_regression": "Window receiver preserved",
+  "limits": {
+    "inputMiB": 256,
+    "expandedMiB": 512
+  }
 }

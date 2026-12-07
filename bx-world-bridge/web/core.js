@@ -2,7 +2,7 @@
 'use strict';
 const Bridge = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder('utf-8', {fatal:true});
-  const LIMIT = 128 * 1024 * 1024, FILE_LIMIT = 64 * 1024 * 1024;
+  const LIMIT = 512 * 1024 * 1024, FILE_LIMIT = 256 * 1024 * 1024;
   const fail = message => { throw new Error(message); };
   const u8 = value => value instanceof Uint8Array ? value : new Uint8Array(value);
   const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -25,7 +25,7 @@ const Bridge = (() => {
     if(p!==expected)fail('ZIP incompleto após descompactar.'); return out;
   }
   function openZip(input) {
-    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 64 MiB nesta versão.');
+    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 256 MiB nesta versão.');
     if(bytes.length<22)fail('Arquivo inválido: selecione um .mcworld ou ZIP.');
     let end=-1;
     for(let p=bytes.length-22;p>=Math.max(0,bytes.length-65557);p--)if(d.getUint32(p,true)===0x06054b50 && p+22+d.getUint16(p+20,true)===bytes.length){end=p;break;}
@@ -43,7 +43,7 @@ const Bridge = (() => {
       if(flags&1)fail('ZIP protegido por senha não é suportado.');
       if(method!==0&&method!==8)fail('Use um ZIP comum, com compressão Deflate ou sem compressão.');
       if(entries.has(path))fail('O ZIP contém nomes de arquivo duplicados.');
-      if(size>FILE_LIMIT||(total+=size)>LIMIT)fail('O ZIP ultrapassa o limite de 128 MiB descompactados.');
+      if(size>FILE_LIMIT||(total+=size)>LIMIT)fail('O ZIP ultrapassa o limite de 512 MiB descompactados.');
       if(offset+30>start||d.getUint32(offset,true)!==0x04034b50)fail('Cabeçalho local do ZIP inválido.');
       const localNL=d.getUint16(offset+26,true), localXL=d.getUint16(offset+28,true), dataStart=offset+30+localNL+localXL;
       if(dataStart+packed>start || d.getUint16(offset+8,true)!==method || d.getUint16(offset+6,true)!==flags || dec.decode(bytes.subarray(offset+30,offset+30+localNL))!==path)fail('Cabeçalhos ZIP inconsistentes.');
@@ -54,7 +54,7 @@ const Bridge = (() => {
     if(p!==end)fail('Tamanho do índice ZIP inconsistente.');
     return {entries,total};
   }
-  function zipStore(files) {
+  function zipStore(files, asBlob=false) {
     const records=[], parts=[];let pos=0,total=0;
     if(files.size>12000)fail('Arquivos demais na saída.');
     for(const [path,data0] of files) {
@@ -65,6 +65,7 @@ const Bridge = (() => {
       parts.push(h,data);records.push(c);pos+=h.length+data.length;
     }
     const cd=records.reduce((s,r)=>s+r.length,0),end=new Uint8Array(22),d=view(end);d.setUint32(0,0x06054b50,true);d.setUint16(8,files.size,true);d.setUint16(10,files.size,true);d.setUint32(12,cd,true);d.setUint32(16,pos,true);
+    if(asBlob)return new Blob([...parts,...records,end],{type:'application/zip'});
     const out=new Uint8Array(pos+cd+22);let p=0;for(const a of [...parts,...records,end]){out.set(a,p);p+=a.length;}return out;
   }
   function parseSFO(raw) {
@@ -89,7 +90,7 @@ const Bridge = (() => {
   function worldRoot(zip){const roots=[...zip.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)level\.dat$/.test(p)).map(p=>p.slice(0,-9)).filter(root=>[...zip.entries.keys()].some(p=>p.startsWith(root+'db/')&&!p.endsWith('/')));if(roots.length!==1)fail('Selecione um único mundo Bedrock com level.dat e pasta db/.');return roots[0];}
   async function inspect(worldBytes,saveBytes,onProgress=()=>{},options={}) {
     onProgress('Conferindo os arquivos ZIP…');const world=openZip(worldBytes),save=openZip(saveBytes);
-    if(world.total+save.total>LIMIT)fail('A soma dos arquivos descompactados ultrapassa 128 MiB.');
+    if(world.total+save.total>LIMIT)fail('A soma dos arquivos descompactados ultrapassa 512 MiB.');
     const sfoPaths=[...save.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)sce_sys\/param\.sfo$/.test(p));if(sfoPaths.length!==1)fail('O modelo precisa conter um único save descriptografado, com sce_sys/param.sfo.');
     const prefix=sfoPaths[0].slice(0,-17),fields=parseSFO(await save.entries.get(sfoPaths[0]).read());
     if(fields.get('TITLE_ID')?.text!=='CUSA00265')fail('O modelo não é do CUSA00265. Selecione um mundo criado na sua instalação.');

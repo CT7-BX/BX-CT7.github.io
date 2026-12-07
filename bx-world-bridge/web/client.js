@@ -36,7 +36,7 @@ class BXClient {
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
     const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));
-    return {result,body:Bridge.zipStore(result.files)};
+    return {result,body:Bridge.zipStore(result.files,true)};
   }
   terminal(record){return ['complete','error','interrupted'].includes(record?.status);}
   checked(record) {
