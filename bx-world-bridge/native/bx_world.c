@@ -25,6 +25,7 @@
 #include "sfo.h"
 #include "bx_world.h"
 #include "bx_state.h"
+#include "bx_fs.h"
 #include "bx_world_page.h"
 
 #define BX_TITLE "CUSA00265"
@@ -54,7 +55,7 @@ static void json_escape(char* out,size_t cap,const char* s)
 static int random_hex(char* out,size_t bytes)
 {unsigned char b[32];if(bytes>sizeof(b))return 0;int fd=open("/dev/urandom",O_RDONLY);if(fd<0)return 0;size_t got=0;while(got<bytes){ssize_t n=read(fd,b+got,bytes-got);if(n<=0){close(fd);return 0;}got+=n;}close(fd);for(size_t i=0;i<bytes;i++)snprintf(out+i*2,3,"%02x",b[i]);return 1;}
 static int regular_file(const char* p)
-{struct stat s;return lstat(p,&s)==0&&S_ISREG(s.st_mode);}
+{struct stat s;return bx_file_stat(p,&s)==0&&S_ISREG(s.st_mode);}
 /* Each trusted browser receives its own random credential; the session code is never persisted. */
 static int pair_path(char* out,size_t cap,const char* token)
 { return bx_pair_dir[0]&&bx_id_valid(token)&&snprintf(out,cap,"%s%s",bx_pair_dir,token)<(int)cap; }
@@ -88,12 +89,13 @@ static int copy_checked(const char* src,const char* dst)
 static int safe_rel(const char* p)
 {if(!p||!*p||*p=='/'||strlen(p)>180)return 0;const char* seg=p;for(const unsigned char* q=(const unsigned char*)p;;q++){if(*q=='\\'||*q==':'||(*q&&*q<32))return 0;if(*q=='/'||!*q){size_t n=(const char*)q-seg;if((n==1&&seg[0]=='.')||(n==2&&seg[0]=='.'&&seg[1]=='.')||(!n&&*q))return 0;seg=(const char*)q+1;if(!*q)break;}}return 1;}
 static int add_tree(zip_t* z,const char* base,const char* rel,unsigned depth,int compression)
-{if(depth>32)return 0;char path[512];if(snprintf(path,sizeof(path),"%s%s",base,rel)>=(int)sizeof(path))return 0;struct stat s;if(lstat(path,&s))return 0;if(S_ISREG(s.st_mode)){zip_source_t* source=zip_source_file(z,path,0,0);if(!source)return 0;zip_int64_t i=zip_file_add(z,rel,source,ZIP_FL_ENC_UTF_8);if(i<0){zip_source_free(source);return 0;}return zip_set_file_compression(z,i,compression,compression==ZIP_CM_DEFLATE?6:0)==0;}if(!S_ISDIR(s.st_mode))return 0;DIR* d=opendir(path);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char child[256];int n=snprintf(child,sizeof(child),"%s%s%s",rel,*rel?"/":"",e->d_name);if(n<0||n>=(int)sizeof(child)||!safe_rel(child)||!add_tree(z,base,child,depth+1,compression))ok=0;}closedir(d);return ok;}
+{if(depth>32)return 0;char path[512];if(snprintf(path,sizeof(path),"%s%s",base,rel)>=(int)sizeof(path))return 0;struct stat s;if(bx_file_stat(path,&s))return 0;if(S_ISREG(s.st_mode)){zip_source_t* source=zip_source_file(z,path,0,0);if(!source)return 0;zip_int64_t i=zip_file_add(z,rel,source,ZIP_FL_ENC_UTF_8);if(i<0){zip_source_free(source);return 0;}return zip_set_file_compression(z,i,compression,compression==ZIP_CM_DEFLATE?6:0)==0;}if(!S_ISDIR(s.st_mode))return 0;DIR* d=opendir(path);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char child[256];int n=snprintf(child,sizeof(child),"%s%s%s",rel,*rel?"/":"",e->d_name);if(n<0||n>=(int)sizeof(child)||!safe_rel(child)||!add_tree(z,base,child,depth+1,compression))ok=0;}closedir(d);return ok;}
 
 /* Discover a single Bedrock world inside the mounted save, without following symlinks. */
 typedef struct {
     char root[181],level[181];
     unsigned visited,dirs,levels,invalid,errors,matches,limited;
+    int first_errno;
     uint64_t size;
 } bx_layout;
 static uint32_t layout_le32(const unsigned char* p)
@@ -101,7 +103,7 @@ static uint32_t layout_le32(const unsigned char* p)
 static int layout_level(const char* path,uint64_t* size)
 {
     struct stat st;
-    if(lstat(path,&st))return errno==ENOENT?0:-1;
+    if(bx_file_stat(path,&st))return errno==ENOENT?0:-1;
     if(!S_ISREG(st.st_mode)||st.st_size<12||st.st_size>16*1024*1024)return -1;
     unsigned char b[9];FILE* f=fopen(path,"rb");if(!f)return -1;
     int ok=fread(b,1,sizeof(b),f)==sizeof(b);fclose(f);
@@ -116,22 +118,26 @@ static void layout_scan(const char* base,const char* rel,unsigned depth,bx_layou
     if(r->matches>1||r->limited)return;
     char dir[512],path[512],candidate[181];
     if(!layout_join(dir,sizeof(dir),base,rel)){r->limited=1;return;}
-    DIR* d=opendir(dir);if(!d){r->errors++;return;}r->dirs++;
+    DIR* d=opendir(dir);if(!d){if(!r->first_errno)r->first_errno=errno;r->errors++;return;}r->dirs++;
     uint64_t size=0;int current=0,old=0;
+    errno=0;
     if(layout_join(path,sizeof(path),dir,"level.dat"))current=layout_level(path,&size);
     else r->limited=1;
+    if(current<0&&errno&&!r->first_errno)r->first_errno=errno;
     if(current!=0)r->levels++;
     if(current<0)r->invalid++;
     if(current!=1){
+        errno=0;
         if(layout_join(path,sizeof(path),dir,"level.dat_old"))old=layout_level(path,&size);
         else r->limited=1;
+        if(old<0&&errno&&!r->first_errno)r->first_errno=errno;
         if(old!=0)r->levels++;
         if(old<0)r->invalid++;
     }
     if(current==1||old==1){
         const char* name=current==1?"level.dat":"level.dat_old";
         struct stat db;
-        int db_ok=layout_join(path,sizeof(path),dir,"db")&&!lstat(path,&db)&&S_ISDIR(db.st_mode);
+        int db_ok=layout_join(path,sizeof(path),dir,"db")&&!bx_file_stat(path,&db)&&S_ISDIR(db.st_mode);
         if(db_ok&&layout_join(path,sizeof(path),dir,"db/CURRENT")&&regular_file(path)
            &&layout_join(candidate,sizeof(candidate),rel,name)&&safe_rel(candidate)){
             r->matches++;
@@ -146,7 +152,7 @@ static void layout_scan(const char* base,const char* rel,unsigned depth,bx_layou
         if(!strcmp(e->d_name,"sce_sys")||!strcmp(e->d_name,"db"))continue;
         if(!layout_join(candidate,sizeof(candidate),rel,e->d_name)||!safe_rel(candidate)||
            !layout_join(path,sizeof(path),base,candidate)){r->limited=1;break;}
-        struct stat st;if(lstat(path,&st)){r->errors++;continue;}
+        struct stat st;if(bx_file_stat(path,&st)){if(!r->first_errno)r->first_errno=errno;r->errors++;continue;}
         if(!S_ISDIR(st.st_mode))continue;
         size_t n=strlen(candidate);if(n+1>=sizeof(candidate)){r->limited=1;break;}
         candidate[n]='/';candidate[n+1]=0;
@@ -185,18 +191,18 @@ static const char* template_zip(save_entry_t* model,const char* dst,bx_layout* l
     snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);
     const char* err=NULL;struct stat st;uint64_t total=0;unsigned count=0;
     if(!layout_find(base,layout)){
-        snprintf(layout_error,sizeof(layout_error),"MODELO_LEVEL: pastas=%u entradas=%u level=%u invalidos=%u candidatos=%u erros=%u limite=%u. %s",
-            layout->dirs,layout->visited,layout->levels,layout->invalid,layout->matches,layout->errors,layout->limited,
+        snprintf(layout_error,sizeof(layout_error),"MODELO_LEVEL: pastas=%u entradas=%u level=%u invalidos=%u candidatos=%u erros=%u limite=%u errno=%d. %s",
+            layout->dirs,layout->visited,layout->levels,layout->invalid,layout->matches,layout->errors,layout->limited,layout->first_errno,
             layout->matches>1?"Mais de um mundo encontrado.":layout->limited?"Busca limitada; estrutura nao reconhecida.":layout->errors?"Falha de acesso ao save.":"Nenhum level valido junto de db/CURRENT.");
         err=layout_error;
     }else total=layout->size;
     snprintf(path,sizeof(path),"%ssce_sys",base);
-    if(!err&&(lstat(path,&st)||!S_ISDIR(st.st_mode)))err="MODELO_SFO: pasta sce_sys ausente ou invalida.";
+    if(!err&&(bx_file_stat(path,&st)||!S_ISDIR(st.st_mode)))err="MODELO_SFO: pasta sce_sys ausente ou invalida.";
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",base);
-    if(!err&&(!regular_file(path)||stat(path,&st)||st.st_size<=0||st.st_size>65536))
+    if(!err&&(!regular_file(path)||bx_file_stat(path,&st)||st.st_size<=0||st.st_size>65536))
         err="MODELO_SFO: param.sfo ausente ou invalido.";
     snprintf(path,sizeof(path),"%ssce_sys/keystone",base);
-    if(!err&&(!regular_file(path)||stat(path,&st)||st.st_size<=0))
+    if(!err&&(!regular_file(path)||bx_file_stat(path,&st)||st.st_size<=0))
         err="MODELO_KEYSTONE: metadados obrigatorios ausentes.";
     snprintf(path,sizeof(path),"%ssce_sys/",base);
     if(!err&&(!tree_size(path,0,&total,&count)||total>BX_MAX_TEMPLATE||count>=BX_MAX_FILES))
@@ -244,9 +250,9 @@ static int patch_metadata(const char* path,const char* new_id,uint32_t blocks)
  free(b);return ok;}
 
 static int copy_tree(const char* src,const char* dst,unsigned depth,int skip_sony)
-{if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(skip_sony&&depth==0&&!strcmp(e->d_name,"sce_sys")))continue;char a[512],b[512];if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}struct stat st;if(lstat(a,&st))ok=0;else if(S_ISREG(st.st_mode))ok=copy_checked(a,b);else if(S_ISDIR(st.st_mode)){ok=strlcat(a,"/",sizeof(a))<sizeof(a)&&strlcat(b,"/",sizeof(b))<sizeof(b)&&mkdirs(b)>=0&&copy_tree(a,b,depth+1,skip_sony);}else ok=0;}closedir(d);return ok;}
+{if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(skip_sony&&depth==0&&!strcmp(e->d_name,"sce_sys")))continue;char a[512],b[512];if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}struct stat st;if(bx_file_stat(a,&st))ok=0;else if(S_ISREG(st.st_mode))ok=copy_checked(a,b);else if(S_ISDIR(st.st_mode)){ok=strlcat(a,"/",sizeof(a))<sizeof(a)&&strlcat(b,"/",sizeof(b))<sizeof(b)&&mkdirs(b)>=0&&copy_tree(a,b,depth+1,skip_sony);}else ok=0;}closedir(d);return ok;}
 static void remove_job(const char* root,unsigned depth)
-{if(depth>32||strncmp(root,BX_ROOT "jobs/",strlen(BX_ROOT "jobs/")))return;DIR* d=opendir(root);if(!d)return;struct dirent* e;while((e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char p[512];if(snprintf(p,sizeof(p),"%s%s",root,e->d_name)>=(int)sizeof(p))continue;struct stat s;if(lstat(p,&s))continue;if(S_ISDIR(s.st_mode)){strlcat(p,"/",sizeof(p));remove_job(p,depth+1);rmdir(p);}else unlink(p);}closedir(d);}
+{if(depth>32||strncmp(root,BX_ROOT "jobs/",strlen(BX_ROOT "jobs/")))return;DIR* d=opendir(root);if(!d)return;struct dirent* e;while((e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char p[512];if(snprintf(p,sizeof(p),"%s%s",root,e->d_name)>=(int)sizeof(p))continue;struct stat s;if(bx_file_stat(p,&s))continue;if(S_ISDIR(s.st_mode)){strlcat(p,"/",sizeof(p));remove_job(p,depth+1);rmdir(p);}else unlink(p);}closedir(d);}
 
 static int save_name_valid(const char* name)
 {
@@ -293,7 +299,7 @@ static int verify_tree(const char* src,const char* dst,unsigned depth,int skip_s
         if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(skip_sony&&depth==0&&!strcmp(e->d_name,"sce_sys")))continue;
         char a[512],b[512];struct stat st,other;
         if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}
-        if(lstat(a,&st)||lstat(b,&other)){ok=0;break;}
+        if(bx_file_stat(a,&st)||bx_file_stat(b,&other)){ok=0;break;}
         if(S_ISREG(st.st_mode))ok=S_ISREG(other.st_mode)&&st.st_size==other.st_size&&files_equal(a,b);
         else if(S_ISDIR(st.st_mode)&&S_ISDIR(other.st_mode)){ok=strlcat(a,"/",sizeof(a))<sizeof(a)&&strlcat(b,"/",sizeof(b))<sizeof(b)&&verify_tree(a,b,depth+1,skip_sony);}
         else ok=0;
@@ -307,7 +313,7 @@ static int tree_size(const char* base,unsigned depth,uint64_t* total,unsigned* c
     while(ok&&(e=readdir(d))){
         if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
         char path[512];struct stat st;
-        if(snprintf(path,sizeof(path),"%s%s",base,e->d_name)>=(int)sizeof(path)||lstat(path,&st)){ok=0;break;}
+        if(snprintf(path,sizeof(path),"%s%s",base,e->d_name)>=(int)sizeof(path)||bx_file_stat(path,&st)){ok=0;break;}
         if(S_ISREG(st.st_mode)){
             *total+=(uint64_t)st.st_size;(*count)++;
             if(*total>BX_MAX_BYTES||*count>BX_MAX_FILES)ok=0;
@@ -333,7 +339,7 @@ static int create_backup(save_entry_t* model,const char* id)
     if(ok)ok=add_tree(z,base,"",0,ZIP_CM_DEFLATE);
     if(z){if(ok){if(zip_close(z)){zip_discard(z);ok=0;}}else zip_discard(z);}
     if(!orbis_SaveUmount(mount))ok=0;
-    struct stat st;if(ok&&(stat(pending,&st)||(uint64_t)st.st_size>BX_MAX_INPUT))ok=0;
+    struct stat st;if(ok&&(bx_file_stat(pending,&st)||(uint64_t)st.st_size>BX_MAX_INPUT))ok=0;
     if(ok)ok=rename(pending,path)==0;
     if(!ok)unlink(pending);
     return ok;
@@ -345,7 +351,7 @@ static int validate_world(const char* stage,const char* local_model)
     if(!f)return 0;int ok=fread(header,1,sizeof(header),f)==sizeof(header);fclose(f);
     f=fopen(local_model,"rb");if(!f)return 0;ok=ok&&fread(model_header,1,sizeof(model_header),f)==sizeof(model_header);fclose(f);
     if(!ok||header[8]!=10||le32(header)>le32(model_header))return 0;
-    struct stat st;if(stat(path,&st)||(uint64_t)st.st_size!=8ULL+le32(header+4)||st.st_size>16*1024*1024)return 0;
+    struct stat st;if(bx_file_stat(path,&st)||(uint64_t)st.st_size!=8ULL+le32(header+4)||st.st_size>16*1024*1024)return 0;
     snprintf(path,sizeof(path),"%sdb/CURRENT",stage);f=fopen(path,"rb");if(!f)return 0;
     char manifest[80];size_t n=fread(manifest,1,sizeof(manifest)-1,f);int eof=feof(f);fclose(f);manifest[n]=0;
     while(n&&(manifest[n-1]=='\n'||manifest[n-1]=='\r'))manifest[--n]=0;
@@ -363,7 +369,7 @@ static int install_paths_fit(const char* src,size_t prefix,unsigned depth)
         errno=0;e=readdir(d);if(!e){if(errno)ok=0;break;}
         if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(depth==0&&!strcmp(e->d_name,"sce_sys")))continue;
         char path[512];struct stat st;size_t len=strlen(e->d_name);
-        if(prefix+len>=511||!layout_join(path,sizeof(path),src,e->d_name)||lstat(path,&st)){ok=0;break;}
+        if(prefix+len>=511||!layout_join(path,sizeof(path),src,e->d_name)||bx_file_stat(path,&st)){ok=0;break;}
         if(S_ISDIR(st.st_mode)){
             size_t n=strlen(path);if(n+1>=sizeof(path)){ok=0;break;}path[n]='/';path[n+1]=0;
             ok=install_paths_fit(path,prefix+len+1,depth+1);
@@ -446,7 +452,7 @@ static int backups_reply(web_response_t* res)
     if(dir){struct dirent* e;while(ok&&count<128&&(e=readdir(dir))){
         if(strlen(e->d_name)!=36||strcmp(e->d_name+32,".zip"))continue;
         char id[33],path[320];memcpy(id,e->d_name,32);id[32]=0;struct stat st;
-        if(!backup_path(path,sizeof(path),id,".zip")||lstat(path,&st)||!S_ISREG(st.st_mode))continue;
+        if(!backup_path(path,sizeof(path),id,".zip")||bx_file_stat(path,&st)||!S_ISREG(st.st_mode))continue;
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"bytes\":%llu,\"created\":%llu}",count?",":"",id,(unsigned long long)st.st_size,(unsigned long long)st.st_mtime);count++;
     }closedir(dir);}
     if(ok)ok=web_printf(&json,&length,"]}");
@@ -455,7 +461,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.4\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.5\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -499,7 +505,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.4\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.5\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"history"))return history_reply(res);
@@ -601,7 +607,7 @@ static void clean_interrupted_staging(void)
         size_t n=strlen(e->d_name);if(n!=16&&n!=32)continue;
         int valid=1;for(size_t i=0;i<n;i++)if(!isxdigit((unsigned char)e->d_name[i]))valid=0;
         if(!valid)continue;char path[320];snprintf(path,sizeof(path),BX_ROOT "jobs/%s",e->d_name);
-        struct stat st;if(lstat(path,&st)||!S_ISDIR(st.st_mode))continue;
+        struct stat st;if(bx_file_stat(path,&st)||!S_ISDIR(st.st_mode))continue;
         strlcat(path,"/",sizeof(path));remove_job(path,0);rmdir(path);
     }closedir(d);
 }
@@ -617,7 +623,7 @@ void bx_world_open(list_t* saves)
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.3.4 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.3.5 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }

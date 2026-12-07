@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.3.4',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.3.5',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
 let savedPair=null;
@@ -84,7 +84,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.3.4')throw new Error('Instale o PKG BX World Bridge 0.3.4 no PS4 para usar esta página.');
+    if(info.version!=='0.3.5')throw new Error('Instale o PKG BX World Bridge 0.3.5 no PS4 para usar esta página.');
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';

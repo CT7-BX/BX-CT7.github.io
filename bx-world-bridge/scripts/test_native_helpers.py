@@ -73,6 +73,7 @@ pair_host='''#include <stdio.h>
 #define BX_MAX_PAIRS 8
 static char bx_pair_dir[256];
 static int bx_id_valid(const char* p){return strlen(p)==32&&strspn(p,"0123456789abcdef")==32;}
+#include "bx_fs.h"
 '''+random_code+pair_code+'''
 int main(int argc,char** argv){
  if(argc!=2)return 1;
@@ -92,7 +93,7 @@ int main(int argc,char** argv){
 '''
 with tempfile.TemporaryDirectory(prefix='bx-pair-') as td:
     tmp=Path(td);(tmp/'pair.c').write_text(pair_host);binary=tmp/'pair-test';directory=tmp/'pairs';directory.mkdir()
-    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(tmp/'pair.c'),'-o',str(binary)],check=True)
+    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-DBX_TEST_NO_LSTAT','-I'+str(root/'native'),str(tmp/'pair.c'),'-o',str(binary)],check=True)
     subprocess.run([str(binary),str(directory)],check=True)
     print('Native pairing storage, admission limit, path validation and revocation passed; PS4 transport not executed.')
 
@@ -106,6 +107,7 @@ layout_host='''#include <stdio.h>
 #include <errno.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include "bx_fs.h"
 '''+regular_code+path_code+layout_code+'''
 int main(int argc,char** argv){
  if(argc!=2)return 3;
@@ -115,7 +117,7 @@ int main(int argc,char** argv){
 '''
 with tempfile.TemporaryDirectory(prefix='bx-layout-') as td:
     tmp=Path(td);(tmp/'layout.c').write_text(layout_host);binary=tmp/'layout-test'
-    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(tmp/'layout.c'),'-o',str(binary)],check=True)
+    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-DBX_TEST_NO_LSTAT','-I'+str(root/'native'),str(tmp/'layout.c'),'-o',str(binary)],check=True)
     import shutil
     base=tmp/'save';base.mkdir()
     # Minimal structurally valid Bedrock header and root compound.

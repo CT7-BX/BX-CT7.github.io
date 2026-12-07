@@ -1,8 +1,6 @@
 {
-  "version": "0.3.4",
-  "format_checks": "pending CI",
-  "controller_checks": "pending CI",
-  "native_layout_checks": "pending CI: flat, nested, fallback, ambiguity, symlink, invalid header",
+  "version": "0.3.5",
+  "native_filesystem_fallback": "pending CI: forced fallback in layout, pairing and history suites",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "minecraft_load": "not tested",

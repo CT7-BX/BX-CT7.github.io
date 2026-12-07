@@ -1,3 +1,9 @@
+# BX World Bridge 0.3.5 — compatibilidade da consulta de arquivos (experimental)
+
+- Alternativa a lstat indisponível no OpenOrbis: abertura sem seguir links, consulta do descritor e tamanho via seek.
+- Aplicada também ao pareamento, backup, histórico e cópia.
+- Testes forçam a alternativa em host; diagnóstico inclui errno. Ainda requer teste físico.
+
 # BX World Bridge 0.3.4 — localização do mundo (experimental)
 
 - Busca limitada e segura de level.dat e alternativa level.dat_old junto de db/CURRENT, inclusive em subpastas; rejeita ambiguidades e erros de acesso.

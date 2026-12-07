@@ -2,6 +2,7 @@
  * Durable operation receipts. This module has no PS4 API dependencies.
  */
 #include "bx_state.h"
+#include "bx_fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,7 +36,7 @@ static int load_record(const char* id,bx_record* out)
     char path[320];
     if(!state_path(path,sizeof(path),id,".job")) return 0;
     struct stat st;
-    if(lstat(path,&st)||!S_ISREG(st.st_mode)||st.st_size!=sizeof(*out)) return 0;
+    if(bx_file_stat(path,&st)||!S_ISREG(st.st_mode)||st.st_size!=sizeof(*out)) return 0;
     FILE* f=fopen(path,"rb");
     if(!f) return 0;
     int ok=fread(out,1,sizeof(*out),f)==sizeof(*out);
