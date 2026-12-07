@@ -1,0 +1,64 @@
+name: Prévia da central informativa
+on:
+  push:
+    branches: [bx-hen-central-informativa]
+    paths: [central-informativa/index.html, .github/workflows/central-preview.yml]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: central-informativa
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Validar JavaScript ES5
+        run: |
+          npm install --prefix "$RUNNER_TEMP/es5" --ignore-scripts --no-audit --no-fund acorn@8.15.0
+          sed -n '/^<script>$/,/^<\/script>$/p' central-informativa/index.html | sed '1d;$d' > "$RUNNER_TEMP/central.js"
+          test -s "$RUNNER_TEMP/central.js"
+          node "$RUNNER_TEMP/es5/node_modules/acorn/bin/acorn" --ecma5 --silent "$RUNNER_TEMP/central.js"
+      - name: Validar navegação e preparar prévia
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids = Counter()
+                  self.links = []
+
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if attrs.get("id"):
+                      self.ids[attrs["id"]] += 1
+                  if tag == "a":
+                      self.links.append(attrs.get("href", ""))
+
+          page = Page()
+          page.feed(Path("central-informativa/index.html").read_text(encoding="utf-8"))
+          assert page.links and all(count == 1 for count in page.ids.values())
+          for link in page.links:
+              if link.startswith("#"):
+                  assert link[1:] in page.ids, f"Destino ausente: {link}"
+              else:
+                  url = urlsplit(link)
+                  assert url.scheme == "https" and url.hostname, f"URL inválida: {link}"
+          PY
+          mkdir preview
+          cp central-informativa/index.html preview/
+          (cd preview && sha256sum index.html > SHA256SUMS)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: central-informativa-preview
+          path: preview/
+          if-no-files-found: error
