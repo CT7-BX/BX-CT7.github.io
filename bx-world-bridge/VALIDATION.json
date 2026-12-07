@@ -1,28 +1,23 @@
 {
-  "version": "3.4.0",
-  "base": "3.3.0-classic",
+  "version": "3.5.0",
+  "base": "3.4.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "implemented": [
-    "conservative item PNG optimization",
-    "before/after estimates",
-    "proposed console profiles",
-    "region observations",
-    "expanded curated items",
-    "existing health/hunger attribute edits",
-    "dashboard",
-    "import preflight guidance",
-    "session errors"
+    "local IndexedDB library",
+    "controlled resource pack upgrade",
+    "case-only texture reference repair",
+    "simple structure template import",
+    "local differential backup",
+    "sequential repack",
+    "persistent bounded error history"
   ],
   "pending": [
-    "full terrain rendering",
-    "structure import",
-    "persistent addon storage",
-    "safe pack upgrades",
-    "arbitrary texture repair",
-    "GB streaming",
-    "free storage measurement",
-    "incremental backup"
+    "native free storage query",
+    "full terrain renderer",
+    "arbitrary region transfer",
+    "1 GiB full streaming",
+    "native incremental backups"
   ],
   "limits": {
     "inputMiB": 384,

@@ -212,6 +212,14 @@ async function runBridgeTests(api, fs, folder) {
     const changed=api.playerSummary(api.editPlayerRecord(player,{health:18,hunger:19}));check(changed.health===18&&changed.hunger===19,'Recognized health and hunger fields changed');
     await rejects(()=>api.editPlayerRecord(player,{health:21}),'valor inválido');
   }
+  {
+    const original=api.openZip(w),repacked=await api.repackCopy(original,'');
+    const rz=api.openZip(await repacked.arrayBuffer());
+    for(const [p,e] of original.entries)if(!p.endsWith('/'))check(Buffer.from(await e.read()).equals(Buffer.from(await rz.entries.get(p).read())),'Sequential repack preserves '+p);
+    const delta=await api.differentialBackup(w,w);check(delta.changed===0&&delta.deleted===0,'Identical maps yield empty differential backup');
+    const reconstructed=await api.restoreDifferential(w,await delta.bytes.arrayBuffer());check((await api.inspectMap(await reconstructed.arrayBuffer())).name===(await api.inspectMap(w)).name,'Restore exact base');
+    const d=await delta.bytes.arrayBuffer();await rejects(()=>api.restoreDifferential(perf,d),'Backup não corresponde');
+  }
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

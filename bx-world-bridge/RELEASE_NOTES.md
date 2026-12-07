@@ -1,3 +1,13 @@
+# BX World Bridge 3.5.0 Classic — Integration Studio (experimental)
+
+- Persistent local add-on library and error history.
+- Controlled independent resource pack upgrades and unique case-only texture reference repair.
+- Import simple saved MCSTRUCTURE templates into new world copies, without automatic placement.
+- Local differential backups and reconstruction.
+- Sequential per-entry repack with original compression reuse for edited copies.
+
+No full terrain renderer, arbitrary region transfer, 1 GiB support, native capacity measurement or physical PS4 validation. Native backups unchanged.
+
 # BX World Bridge 3.4.0 Classic — Performance & Compatibility (experimental)
 
 - Conservative automatic optimization of eligible simple standalone item PNGs in copies, with before/after metrics.
