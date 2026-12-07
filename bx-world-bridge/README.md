@@ -1,49 +1,74 @@
-# BX World Bridge 0.2 — aplicativo PS4 independente
+# BX World Bridge 0.3
 
-Aplicativo experimental para importar mapas Bedrock do celular para Minecraft PS4 CUSA00265. Alvo informado pelo usuário: atualização 03.43. A versão de conteúdo é comparada com a registrada em um mundo da instalação local, não deduzida do número da atualização PS4.
+Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
-## Funcionamento
+## Recursos implementados
 
-1. Instale o PKG BX World Bridge no PS4 já desbloqueado. Não exige que o aplicativo Apollo esteja instalado: o pacote incorpora sua base aberta de gerenciamento de saves.
-2. Tenha pelo menos um mundo salvo no Minecraft CUSA00265 e feche o jogo.
-3. Abra BX World Bridge. Ele apresenta o IP local, porta 8087 e código de conexão. Mantenha essa tela aberta.
-4. No celular na mesma rede, abra o endereço exibido, informe o código e selecione o mapa `.mcworld`.
-5. A página lê os metadados de referência diretamente do console, confere versões e integridade, e envia um ZIP local para o PS4.
-6. O aplicativo cria uma NOVA identidade de save, dimensiona seu contêiner, copia os arquivos, atualiza os metadados e desmonta o save. O mundo de referência não é substituído.
-7. Depois da confirmação, feche o aplicativo no console e teste o mapa no Minecraft.
+- Importação de um ou vários mapas .mcworld/ZIP em fila sequencial.
+- Modelo obtido diretamente de um mundo do usuário atual, com identificações estáveis após atualizar a lista.
+- Comparação de versões Bedrock, validação ZIP/CRC32, manifesto e assinaturas de tabelas LevelDB. O servidor confere o cabeçalho de armazenamento e a referência ao manifesto.
+- Criação de um save com nova identificação e capacidade calculada, preservando o mundo de referência.
+- Progresso do recebimento, validação, preparação, criação, cópia, conferência e finalização.
+- Leitura e comparação dos arquivos gravados antes dos metadados finais e da desmontagem.
+- Registro persistente de operações. O mesmo identificador consulta o resultado existente, sem repetir a gravação.
+- Recuperação do último envio e histórico das 32 operações mais recentes. Uma interrupção é marcada como interrompida, nunca como sucesso.
+- Backup completo guardado no PS4 e download ZIP para o celular.
+- Restauração de backup em outro mundo, com metadados obtidos novamente da instalação local.
+- Exportação de backup para .mcworld, removendo sce_sys, para abrir no Minecraft do celular em versão compatível.
+- Diagnóstico de conexão, versão do aplicativo, firmware informativo, etapa de falha e relatório JSON sem o código de conexão.
+- Limpeza das pastas temporárias de transferências interrompidas na próxima abertura. Backups concluídos são preservados.
+- Parada da fila após o mapa atual, sem interromper uma gravação já em andamento.
 
-Sem Realms, computador durante o uso, exportação manual de saves ou FTP do navegador. A página fica hospedada no próprio PS4 e usa HTTP na rede local. O aplicativo precisa estar aberto para montar os saves e receber os arquivos.
+## Primeiro uso
 
-## Estado real
+1. Instale o PKG BX World Bridge no PS4 já desbloqueado.
+2. Tenha um mundo salvo no Minecraft CUSA00265 e feche o jogo.
+3. Abra o BX e mantenha a tela de conexão aberta.
+4. Pelo celular na mesma rede, abra http://IP-DO-PS4:8087 e digite o código mostrado no console.
+5. Escolha o modelo e os mapas, e importe a fila.
+6. Após a confirmação, feche o BX no PS4 e abra o Minecraft para testar os novos mundos.
 
-- Interface web, validação Bedrock/ZIP e integração nativa implementadas.
-- A compilação deve produzir um PKG experimental e validar sua estrutura.
-- Instalação, acesso ao gerador aleatório, criação de PFS, montagem/desmontagem e carregamento do mapa ainda exigem teste em um PS4 real, incluindo o firmware usado pelo usuário. Compilação bem-sucedida não comprova essas etapas.
-- A confirmação da API informa que o código de gravação terminou. Somente abrir o mundo no jogo confirma que o mapa é jogável.
+O pacote Minecraft 03.43 é o alvo informado pelo usuário. A ferramenta compara as versões Bedrock registradas nos mundos; não comprova o número de atualização do jogo só pelo save. O firmware mostrado é informativo e não promete compatibilidade com qualquer versão.
 
-## Limites
+## Backup e recuperação
 
-64 MiB por mapa compactado, 128 MiB de conteúdo expandido, 12.000 arquivos por ZIP. Não faz downgrade, conversão Java, conversão da antiga Legacy Console Edition ou instalação de conteúdo protegido do Marketplace. Packs externos ao mapa não são baixados. As verificações não validam todos os chunks e entidades.
+Selecione um mundo e use Criar backup do mundo. O ZIP completo fica em /data/bx-world/backups/. O link permite baixar outra cópia. O seletor permite restaurar em um mundo novo ou preparar um .mcworld para celular.
 
-Pelo menos um mundo Bedrock CUSA00265 no usuário atual é necessário como referência. Se o console não puder montar esse save, o programa interrompe a operação. Não usa offsets de firmware inventados nem escreve diretamente por FTP nos contêineres criptografados.
+As importações têm identificadores aleatórios registrados em /data/bx-world/history/. O registro terminal é escrito antes de informar sucesso ao navegador. Na próxima abertura, operações sem confirmação terminal são marcadas como interrompidas. Consultar o mesmo identificador não executa outra importação.
 
-Os trabalhos temporários ficam em `/data/bx-world/jobs/` e são removidos após cada solicitação. Uma queda de energia pode deixar arquivos temporários ou um novo save incompleto. Os saves existentes não são selecionados como destino. Nenhuma porta deve ser exposta na Internet; a conexão foi projetada para a mesma rede local. O código muda a cada abertura do aplicativo.
+A página lembra o último identificador durante a sessão do navegador. Se a conexão cair, reconecte e use Conferir último envio. A conveniência para reconhecer o mesmo arquivo usa CRC32, tamanho e modelo; não é uma assinatura de segurança. O controle de repetição do servidor usa o identificador de 128 bits da operação.
 
-## Compilação
+Se o resultado permanecer desconhecido, confira o jogo antes de iniciar outra transferência. Uma queda de energia pode deixar um novo save incompleto. O programa não apaga um save que não conseguiu desmontar com segurança. Arquivos temporários ficam em /data/bx-world/jobs/.
 
-O workflow `scripts/build-workflow.yml` usa o processo de compilação do projeto Apollo, com o código de origem fixado no commit `83e9912b31fa06ad59cbc24dd17ba31e06cb406d`. Ele faz checkout dos componentes necessários, executa `scripts/prepare.py` sobre o checkout Apollo e compila um PKG separado:
+## Limites e estado real
 
-    IV0000-BXWB00001_00-BXWORLDBRIDGE001.pkg
+64 MiB por mapa/backup compactado, 128 MiB expandidos e 12.000 entradas por ZIP. Não aceita ZIP64, senha, links simbólicos, arquivos divididos ou compressão diferente de Store/Deflate. Caminhos extraídos no console são limitados a 180 bytes e profundidade de 32 diretórios.
 
-O overlay incorpora o HTML e o núcleo JS no executável, abre o servidor após a inicialização do Apollo e adapta as chamadas do servidor web para a API POST atual do dbglogger. O conteúdo original do Apollo, incluindo créditos e licença, é preservado. O aplicativo usa sua própria identificação e pasta de dados.
+Não faz downgrade, conversão Java/Legacy Console, download de packs externos ou remoção de proteção de Marketplace. A integridade dos arquivos não prova que todos os chunks, entidades, inventários e recursos experimentais serão interpretados pelo jogo.
+
+Formatos, fluxo da página, caminhos/SFO e registro de operações têm testes automatizados com dados simulados e sanitizadores. Esses testes não executam APIs PS4. Execução real, criação/montagem de PFS, funcionamento no firmware do usuário e carregamento no Minecraft dependem de teste em console. Confirmação de gravação não comprova que o mundo abriu no jogo.
+
+O servidor é destinado à rede local. Não abre portas do roteador, não processa mapas em um serviço público e não armazena credenciais PSN. O código de conexão muda a cada abertura.
+
+## Testes e compilação
+
+    python3 tests/test-fixtures.py
+    node tests/test.js
+    node tests/test_ui.cjs
+    python3 scripts/test_native_helpers.py
+    python3 scripts/test_state.py
+
+Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
+
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.30. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 
-Este projeto deriva de Apollo Save Tool e é distribuído sob GPL-3.0-or-later. Os créditos da base e as licenças das dependências devem acompanhar as distribuições. A compilação preserva o código-fonte correspondente em um artefato separado.
+GPL-3.0-or-later; os créditos e licenças da base e dependências são preservados.
 
-- Apollo: https://github.com/bucanero/apollo-ps4/tree/83e9912b31fa06ad59cbc24dd17ba31e06cb406d
-- dbglogger e servidor HTTP: https://github.com/bucanero/dbglogger
-- OpenOrbis: https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain
-- Referência do formato Bedrock PS4: https://github.com/BlameItOnKirby/minecraft-mcworld-to-ps4
+- https://github.com/bucanero/apollo-ps4/tree/83e9912b31fa06ad59cbc24dd17ba31e06cb406d
+- https://github.com/bucanero/dbglogger
+- https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain
+- https://github.com/BlameItOnKirby/minecraft-mcworld-to-ps4
 
 Projeto independente, sem vínculo com Mojang, Microsoft ou Sony.

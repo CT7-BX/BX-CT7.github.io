@@ -27,6 +27,7 @@ world={'level.dat':level(),'levelname.txt':'Teste de transferência'.encode(),'d
 prefix='PS4/APOLLO/00000001_CUSA00265_BedrockWorldabc123XYZ0@P1/'
 save={prefix+'level.dat':level(),prefix+'db/CURRENT':b'old database',prefix+'sce_sys/param.sfo':sfo(),prefix+'sce_sys/keystone':bytes(range(32)),prefix+'sce_sys/icon0.png':b'synthetic icon'}
 archive('world.mcworld',world)
+archive('console-backup.zip',{**world,**{k[len(prefix):]:v for k,v in save.items() if k.startswith(prefix+'sce_sys/')}})
 archive('save.zip',save)
 archive('nested.mcworld',{'nested/world/'+k:v for k,v in world.items()})
 archive('newer.mcworld',{**world,'level.dat':level((1,22,0))})
@@ -40,4 +41,5 @@ archive('stored.mcworld',world,zipfile.ZIP_STORED)
 damaged=bytearray((out/'stored.mcworld').read_bytes()); where=damaged.find(b'Teste de transfer');damaged[where]^=1
 (out/'bad-crc.mcworld').write_bytes(damaged)
 (out/'expected.json').write_text(json.dumps({'prefix':prefix,'worldFiles':list(world),'saveId':'BedrockWorldabc123XYZ0@P1'}))
-print('12 synthetic ZIP fixtures created; not playable worlds.')
+print('Synthetic format fixtures created; not playable worlds.')
+

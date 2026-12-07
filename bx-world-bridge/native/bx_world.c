@@ -24,6 +24,7 @@
 #include "common.h"
 #include "sfo.h"
 #include "bx_world.h"
+#include "bx_state.h"
 #include "bx_world_page.h"
 
 #define BX_TITLE "CUSA00265"
@@ -36,6 +37,8 @@ static pthread_mutex_t bx_lock=PTHREAD_MUTEX_INITIALIZER;
 static save_entry_t* bx_models[512];
 static size_t bx_count;
 static char bx_key[33];
+static list_t* bx_owned_list;
+extern int get_firmware_version(void);
 
 static int reply(web_response_t* r,const char* text,const char* type)
 {r->data=strdup(text);r->size=strlen(text);snprintf(r->type,sizeof(r->type),"%s",type);return r->data!=NULL;}
@@ -50,27 +53,28 @@ static int regular_file(const char* p)
 static int write_all(FILE* f,const void* data,size_t n)
 {return fwrite(data,1,n,f)==n;}
 static int copy_checked(const char* src,const char* dst)
-{unsigned char b[65536];FILE* in=fopen(src,"rb");if(!in)return 0;if(mkdirs(dst)<0){fclose(in);return 0;}FILE* out=fopen(dst,"wb");if(!out){fclose(in);return 0;}size_t n;int ok=1;while((n=fread(b,1,sizeof(b),in)))if(!write_all(out,b,n)){ok=0;break;}if(ferror(in)||fflush(out)||fsync(fileno(out)))ok=0;if(fclose(out))ok=0;fclose(in);return ok;}
+{unsigned char b[8192];FILE* in=fopen(src,"rb");if(!in)return 0;if(mkdirs(dst)<0){fclose(in);return 0;}FILE* out=fopen(dst,"wb");if(!out){fclose(in);return 0;}size_t n;int ok=1;while((n=fread(b,1,sizeof(b),in)))if(!write_all(out,b,n)){ok=0;break;}else bx_state_progress(n);if(ferror(in)||fflush(out)||fsync(fileno(out)))ok=0;if(fclose(out))ok=0;fclose(in);return ok;}
 
 /* Both ZIP directions reject symlinks; no traversal reaches the filesystem. */
 static int safe_rel(const char* p)
 {if(!p||!*p||*p=='/'||strlen(p)>180)return 0;const char* seg=p;for(const unsigned char* q=(const unsigned char*)p;;q++){if(*q=='\\'||*q==':'||(*q&&*q<32))return 0;if(*q=='/'||!*q){size_t n=(const char*)q-seg;if((n==1&&seg[0]=='.')||(n==2&&seg[0]=='.'&&seg[1]=='.')||(!n&&*q))return 0;seg=(const char*)q+1;if(!*q)break;}}return 1;}
-static int add_tree(zip_t* z,const char* base,const char* rel,unsigned depth)
-{if(depth>32)return 0;char path[512];if(snprintf(path,sizeof(path),"%s%s",base,rel)>=(int)sizeof(path))return 0;struct stat s;if(lstat(path,&s))return 0;if(S_ISREG(s.st_mode)){zip_source_t* source=zip_source_file(z,path,0,0);if(!source)return 0;zip_int64_t i=zip_file_add(z,rel,source,ZIP_FL_ENC_UTF_8);if(i<0){zip_source_free(source);return 0;}return zip_set_file_compression(z,i,ZIP_CM_STORE,0)==0;}if(!S_ISDIR(s.st_mode))return 0;DIR* d=opendir(path);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char child[256];int n=snprintf(child,sizeof(child),"%s%s%s",rel,*rel?"/":"",e->d_name);if(n<0||n>=(int)sizeof(child)||!safe_rel(child)||!add_tree(z,base,child,depth+1))ok=0;}closedir(d);return ok;}
+static int add_tree(zip_t* z,const char* base,const char* rel,unsigned depth,int compression)
+{if(depth>32)return 0;char path[512];if(snprintf(path,sizeof(path),"%s%s",base,rel)>=(int)sizeof(path))return 0;struct stat s;if(lstat(path,&s))return 0;if(S_ISREG(s.st_mode)){zip_source_t* source=zip_source_file(z,path,0,0);if(!source)return 0;zip_int64_t i=zip_file_add(z,rel,source,ZIP_FL_ENC_UTF_8);if(i<0){zip_source_free(source);return 0;}return zip_set_file_compression(z,i,compression,compression==ZIP_CM_DEFLATE?6:0)==0;}if(!S_ISDIR(s.st_mode))return 0;DIR* d=opendir(path);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char child[256];int n=snprintf(child,sizeof(child),"%s%s%s",rel,*rel?"/":"",e->d_name);if(n<0||n>=(int)sizeof(child)||!safe_rel(child)||!add_tree(z,base,child,depth+1,compression))ok=0;}closedir(d);return ok;}
 
 static int template_zip(save_entry_t* model,const char* dst)
-{char mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],base[256];if(!orbis_SaveMount(model,ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY,mount))return 0;snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);zip_t* z=zip_open(dst,ZIP_CREATE|ZIP_TRUNCATE,NULL);int ok=z&&add_tree(z,base,"level.dat",0)&&add_tree(z,base,"sce_sys",0);if(z){if(ok)ok=zip_close(z)==0;else zip_discard(z);}if(!orbis_SaveUmount(mount))ok=0;return ok;}
+{char mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],base[256];if(!orbis_SaveMount(model,ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY,mount))return 0;snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);zip_t* z=zip_open(dst,ZIP_CREATE|ZIP_TRUNCATE,NULL);int ok=z&&add_tree(z,base,"level.dat",0,ZIP_CM_STORE)&&add_tree(z,base,"sce_sys",0,ZIP_CM_STORE);if(z){if(ok){if(zip_close(z)){zip_discard(z);ok=0;}}else zip_discard(z);}if(!orbis_SaveUmount(mount))ok=0;return ok;}
 
 static int receive_zip(web_request_t* req,const char* path)
-{if(req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP)return 0;FILE* f=fopen(path,"wb");if(!f)return 0;unsigned char b[65536];uint64_t got=0;int n,ok=1;while((n=web_body_read(req,b,sizeof(b)))>0){got+=n;if(got>BX_MAX_ZIP||!write_all(f,b,n)){ok=0;break;}}if(n<0||got!=(uint64_t)req->content_length||fflush(f)||fsync(fileno(f)))ok=0;if(fclose(f))ok=0;return ok;}
+{if(req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP)return 0;FILE* f=fopen(path,"wb");if(!f)return 0;unsigned char b[8192];uint64_t got=0;int n,ok=1;while((n=web_body_read(req,b,sizeof(b)))>0){got+=n;bx_state_progress(n);if(got>BX_MAX_ZIP||!write_all(f,b,n)){ok=0;break;}}if(n<0||got!=(uint64_t)req->content_length||fflush(f)||fsync(fileno(f)))ok=0;if(fclose(f))ok=0;return ok;}
 
 /* Flat archive: level.dat, db/, packs and sce_sys/. No outer export folders. */
-static int extract_checked(const char* zip_path,const char* dest,uint64_t* expanded)
-{zip_t* z=zip_open(zip_path,ZIP_RDONLY|ZIP_CHECKCONS,NULL);if(!z)return 0;zip_int64_t count=zip_get_num_entries(z,0);int ok=count>0&&count<=BX_MAX_FILES;uint64_t total=0;unsigned char buf[65536];
+static int extract_checked(const char* zip_path,const char* dest,uint64_t* expanded,int skip_sony)
+{zip_t* z=zip_open(zip_path,ZIP_RDONLY|ZIP_CHECKCONS,NULL);if(!z)return 0;zip_int64_t count=zip_get_num_entries(z,0);int ok=count>0&&count<=BX_MAX_FILES;uint64_t total=0;unsigned char buf[8192];
  for(zip_uint64_t i=0;ok&&i<(zip_uint64_t)count;i++){
   zip_stat_t st;zip_stat_init(&st);if(zip_stat_index(z,i,0,&st)||!safe_rel(st.name)||st.encryption_method!=ZIP_EM_NONE||(st.comp_method!=ZIP_CM_STORE&&st.comp_method!=ZIP_CM_DEFLATE)||st.size>BX_MAX_BYTES){ok=0;break;}
   total+=st.size;if(total>BX_MAX_BYTES){ok=0;break;}zip_uint8_t os;zip_uint32_t attr;if(zip_file_get_external_attributes(z,i,0,&os,&attr)==0&&os==ZIP_OPSYS_UNIX&&((attr>>16)&0170000)==0120000){ok=0;break;}
   for(zip_uint64_t j=0;j<i;j++)if(!strcmp(st.name,zip_get_name(z,j,0))){ok=0;break;}if(!ok)break;
+  if(skip_sony&&(!strcmp(st.name,"sce_sys")||!strncmp(st.name,"sce_sys/",8)))continue;
   char path[512];if(snprintf(path,sizeof(path),"%s%s",dest,st.name)>=(int)sizeof(path)){ok=0;break;}size_t len=strlen(st.name);if(st.name[len-1]=='/'){if(mkdirs(path)<0)ok=0;continue;}
   if(mkdirs(path)<0){ok=0;break;}FILE* f=fopen(path,"wb");zip_file_t* in=zip_fopen_index(z,i,0);if(!f||!in){if(f)fclose(f);if(in)zip_fclose(in);ok=0;break;}zip_int64_t n;uint64_t got=0;while((n=zip_fread(in,buf,sizeof(buf)))>0){got+=n;if(got>st.size||!write_all(f,buf,n)){ok=0;break;}}if(n<0||got!=st.size||fflush(f)||fsync(fileno(f)))ok=0;if(zip_fclose(in))ok=0;if(fclose(f))ok=0;
  }zip_close(z);*expanded=total;return ok;}
@@ -91,53 +95,319 @@ static int copy_tree(const char* src,const char* dst,unsigned depth)
 static void remove_job(const char* root,unsigned depth)
 {if(depth>32||strncmp(root,BX_ROOT "jobs/",strlen(BX_ROOT "jobs/")))return;DIR* d=opendir(root);if(!d)return;struct dirent* e;while((e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char p[512];if(snprintf(p,sizeof(p),"%s%s",root,e->d_name)>=(int)sizeof(p))continue;struct stat s;if(lstat(p,&s))continue;if(S_ISDIR(s.st_mode)){strlcat(p,"/",sizeof(p));remove_job(p,depth+1);rmdir(p);}else unlink(p);}closedir(d);}
 
+static int save_name_valid(const char* name)
+{
+    if(!name)return 0;
+    size_t n=strlen(name);
+    if(n<16||n>=32||strncmp(name,"BedrockWorld",12)||name[n-3]!='@'||name[n-2]!='P'||name[n-1]<'1'||name[n-1]>'4')return 0;
+    for(size_t i=12;i<n-3;i++)if(!isalnum((unsigned char)name[i])&&name[i]!='_'&&name[i]!='-')return 0;
+    return 1;
+}
+static void index_models(list_t* list)
+{
+    bx_count=0;list_node_t* node;save_entry_t* item;
+    if(list)for(node=list_head(list);(item=list_get(node));node=list_next(node))
+        if(bx_count<512&&item->type==FILE_TYPE_PS4&&(item->flags&SAVE_FLAG_HDD)&&
+           item->title_id&&!strcmp(item->title_id,BX_TITLE)&&save_name_valid(item->dir_name))bx_models[bx_count++]=item;
+}
+static void refresh_models(void)
+{
+    char path[256];snprintf(path,sizeof(path),SAVES_DB_PATH,apollo_config.user_id);
+    list_t* next=ReadUserList(path);
+    if(!next)return;
+    if(bx_owned_list)UnloadGameList(bx_owned_list);
+    bx_owned_list=next;index_models(next);
+}
+static save_entry_t* model_by_id(const char* id)
+{
+    if(!save_name_valid(id))return NULL;
+    for(size_t i=0;i<bx_count;i++)if(!strcmp(bx_models[i]->dir_name,id))return bx_models[i];
+    return NULL;
+}
+static int files_equal(const char* a,const char* b)
+{
+    FILE* x=fopen(a,"rb");FILE* y=fopen(b,"rb");
+    if(!x||!y){if(x)fclose(x);if(y)fclose(y);return 0;}
+    unsigned char xb[8192],yb[8192];int ok=1;size_t n,m;
+    do{n=fread(xb,1,sizeof(xb),x);m=fread(yb,1,sizeof(yb),y);if(n!=m||memcmp(xb,yb,n)){ok=0;break;}}while(n);
+    if(ferror(x)||ferror(y))ok=0;fclose(x);fclose(y);return ok;
+}
+static int verify_tree(const char* src,const char* dst,unsigned depth)
+{
+    if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;
+    struct dirent* e;int ok=1;
+    while(ok&&(e=readdir(d))){
+        if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
+        char a[512],b[512];struct stat st,other;
+        if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}
+        if(lstat(a,&st)||lstat(b,&other)){ok=0;break;}
+        if(S_ISREG(st.st_mode))ok=S_ISREG(other.st_mode)&&st.st_size==other.st_size&&files_equal(a,b);
+        else if(S_ISDIR(st.st_mode)&&S_ISDIR(other.st_mode)){strlcat(a,"/",sizeof(a));strlcat(b,"/",sizeof(b));ok=verify_tree(a,b,depth+1);}
+        else ok=0;
+    }
+    closedir(d);return ok;
+}
+static int tree_size(const char* base,unsigned depth,uint64_t* total,unsigned* count)
+{
+    if(depth>32)return 0;DIR* d=opendir(base);if(!d)return 0;
+    struct dirent* e;int ok=1;
+    while(ok&&(e=readdir(d))){
+        if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
+        char path[512];struct stat st;
+        if(snprintf(path,sizeof(path),"%s%s",base,e->d_name)>=(int)sizeof(path)||lstat(path,&st)){ok=0;break;}
+        if(S_ISREG(st.st_mode)){
+            *total+=(uint64_t)st.st_size;(*count)++;
+            if(*total>BX_MAX_BYTES||*count>BX_MAX_FILES)ok=0;
+        }else if(S_ISDIR(st.st_mode)){strlcat(path,"/",sizeof(path));ok=tree_size(path,depth+1,total,count);}
+        else ok=0;
+    }
+    closedir(d);return ok;
+}
+static int backup_path(char* out,size_t size,const char* id,const char* suffix)
+{
+    return bx_id_valid(id)&&snprintf(out,size,BX_ROOT "backups/%s%s",id,suffix)<(int)size;
+}
+static int create_backup(save_entry_t* model,const char* id)
+{
+    char path[320],pending[320],mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],base[256];
+    if(!backup_path(path,sizeof(path),id,".zip")||!backup_path(pending,sizeof(pending),id,".pending"))return 0;
+    if(regular_file(path))return 1;
+    if(!orbis_SaveMount(model,ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY,mount))return 0;
+    snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);
+    uint64_t total=0;unsigned count=0;int ok=tree_size(base,0,&total,&count);
+    zip_t* z=ok?zip_open(pending,ZIP_CREATE|ZIP_TRUNCATE,NULL):NULL;
+    if(!z)ok=0;
+    if(ok)ok=add_tree(z,base,"",0,ZIP_CM_DEFLATE);
+    if(z){if(ok){if(zip_close(z)){zip_discard(z);ok=0;}}else zip_discard(z);}
+    if(!orbis_SaveUmount(mount))ok=0;
+    struct stat st;if(ok&&(stat(pending,&st)||st.st_size>64*1024*1024))ok=0;
+    if(ok)ok=rename(pending,path)==0;
+    if(!ok)unlink(pending);
+    return ok;
+}
+static int validate_world(const char* stage,const char* local_model)
+{
+    char path[512];unsigned char header[9],model_header[9];
+    snprintf(path,sizeof(path),"%slevel.dat",stage);FILE* f=fopen(path,"rb");
+    if(!f)return 0;int ok=fread(header,1,sizeof(header),f)==sizeof(header);fclose(f);
+    f=fopen(local_model,"rb");if(!f)return 0;ok=ok&&fread(model_header,1,sizeof(model_header),f)==sizeof(model_header);fclose(f);
+    if(!ok||header[8]!=10||le32(header)>le32(model_header))return 0;
+    struct stat st;if(stat(path,&st)||(uint64_t)st.st_size!=8ULL+le32(header+4)||st.st_size>16*1024*1024)return 0;
+    snprintf(path,sizeof(path),"%sdb/CURRENT",stage);f=fopen(path,"rb");if(!f)return 0;
+    char manifest[80];size_t n=fread(manifest,1,sizeof(manifest)-1,f);int eof=feof(f);fclose(f);manifest[n]=0;
+    while(n&&(manifest[n-1]=='\n'||manifest[n-1]=='\r'))manifest[--n]=0;
+    if(!eof||strncmp(manifest,"MANIFEST-",9)||n<=9)return 0;
+    for(size_t i=9;i<n;i++)if(!isdigit((unsigned char)manifest[i]))return 0;
+    snprintf(path,sizeof(path),"%sdb/%s",stage,manifest);return regular_file(path);
+}
 static int install_new(const char* stage,uint64_t total,save_entry_t* model,char* id,size_t id_size)
-{char random[17],key[256],mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],target[256],path[512];if(!random_hex(random,5))return 0;
- snprintf(id,id_size,"BedrockWorld%s%s",random,strrchr(model->dir_name,'@'));
- snprintf(key,sizeof(key),SAVES_PATH_HDD "%s/%s.bin",apollo_config.user_id,BX_TITLE,id);if(access(key,F_OK)==0)return 0;
- save_entry_t save={0};save.title_id=BX_TITLE;save.dir_name=id;save.blocks=(uint32_t)((total+32*1024*1024+BX_MAX_FILES*4096ULL+32767)/32768);save.flags=SAVE_FLAG_PS4|SAVE_FLAG_HDD;save.type=FILE_TYPE_PS4;
- snprintf(path,sizeof(path),"%ssce_sys/param.sfo",stage);if(!patch_metadata(path,id,save.blocks))return 0;
- if(!orbis_SaveMount(&save,ORBIS_SAVE_DATA_MOUNT_MODE_RDWR|ORBIS_SAVE_DATA_MOUNT_MODE_CREATE2|ORBIS_SAVE_DATA_MOUNT_MODE_COPY_ICON,mount))return 0;
- snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,mount);int ok=copy_tree(stage,target,0);
- snprintf(path,sizeof(path),"%ssce_sys/param.sfo",target);sfo_patch_t patch={.user_id=apollo_config.user_id,.account_id=apollo_config.account_id,.psid=(uint8_t*)apollo_config.psid,.directory=id};if(ok)ok=patch_sfo(path,&patch)>=0;
- char name[256]="Mundo BX";snprintf(path,sizeof(path),"%slevelname.txt",target);FILE* f=fopen(path,"rb");if(f){size_t n=fread(name,1,sizeof(name)-1,f);name[n]=0;fclose(f);for(char* p=name;*p;p++)if((unsigned char)*p<32)*p=' ';}
- if(ok)ok=orbis_UpdateSaveParams(&save,"Minecraft",name,"Importado pelo BX World Bridge",0);
- if(ok){char icon_src[512],icon_dst[512];snprintf(icon_src,sizeof(icon_src),"%ssce_sys/icon0.png",target);snprintf(icon_dst,sizeof(icon_dst),SAVE_ICON_PATH_HDD "%s/%s_icon0.png",apollo_config.user_id,BX_TITLE,id);if(regular_file(icon_src))ok=copy_checked(icon_src,icon_dst);}
- if(!orbis_SaveUmount(mount))ok=0;
- /* On a failed new import, remove only the newly generated identity. */
- if(!ok)orbis_SaveDelete(&save);
- return ok;}
-
+{
+    char random[17],key[256],mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],target[256],path[512];
+    if(!random_hex(random,5))return 0;
+    snprintf(id,id_size,"BedrockWorld%s%s",random,strrchr(model->dir_name,'@'));
+    snprintf(key,sizeof(key),SAVES_PATH_HDD "%s/%s.bin",apollo_config.user_id,BX_TITLE,id);
+    if(access(key,F_OK)==0)return 0;
+    save_entry_t save={0};save.title_id=BX_TITLE;save.dir_name=id;
+    save.blocks=(uint32_t)((total+32*1024*1024+BX_MAX_FILES*4096ULL+32767)/32768);
+    save.flags=SAVE_FLAG_PS4|SAVE_FLAG_HDD;save.type=FILE_TYPE_PS4;
+    snprintf(path,sizeof(path),"%ssce_sys/param.sfo",stage);
+    if(!patch_metadata(path,id,save.blocks)||!bx_state_update(BX_CREATING,0,total,NULL,id))return 0;
+    if(!orbis_SaveMount(&save,ORBIS_SAVE_DATA_MOUNT_MODE_RDWR|ORBIS_SAVE_DATA_MOUNT_MODE_CREATE2|ORBIS_SAVE_DATA_MOUNT_MODE_COPY_ICON,mount))return 0;
+    snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,mount);
+    int ok=bx_state_update(BX_COPYING,0,total,NULL,id)&&copy_tree(stage,target,0);
+    if(ok)ok=bx_state_update(BX_VERIFYING,total,total,NULL,id)&&verify_tree(stage,target,0);
+    if(ok)ok=bx_state_update(BX_FINALIZING,total,total,NULL,id);
+    snprintf(path,sizeof(path),"%ssce_sys/param.sfo",target);
+    sfo_patch_t patch={.user_id=apollo_config.user_id,.account_id=apollo_config.account_id,.psid=(uint8_t*)apollo_config.psid,.directory=id};
+    if(ok)ok=patch_sfo(path,&patch)>=0;
+    char name[256]="Mundo BX";snprintf(path,sizeof(path),"%slevelname.txt",target);FILE* f=fopen(path,"rb");
+    if(f){size_t n=fread(name,1,sizeof(name)-1,f);name[n]=0;fclose(f);for(char* p=name;*p;p++)if((unsigned char)*p<32)*p=' ';}
+    if(ok)ok=orbis_UpdateSaveParams(&save,"Minecraft",name,"Importado pelo BX World Bridge",0);
+    if(ok){char a[512],b[512];snprintf(a,sizeof(a),"%ssce_sys/icon0.png",target);snprintf(b,sizeof(b),SAVE_ICON_PATH_HDD "%s/%s_icon0.png",apollo_config.user_id,BX_TITLE,id);if(regular_file(a))ok=copy_checked(a,b);}
+    int unmounted=orbis_SaveUmount(mount);
+    /* Never delete a still-mounted save after an unmount failure. */
+    if(!unmounted)return 0;
+    if(!ok)orbis_SaveDelete(&save);
+    return ok;
+}
+static char* record_json(const bx_record* r)
+{
+    char error[1400],save[400],model[200];
+    json_escape(error,sizeof(error),r->error);json_escape(save,sizeof(save),r->save_id);json_escape(model,sizeof(model),r->model);
+    char* out=malloc(4096);if(!out)return NULL;
+    snprintf(out,4096,"{\"ok\":true,\"found\":true,\"jobId\":\"%s\",\"status\":\"%s\",\"failedStage\":\"%s\",\"installed\":%s,\"progress\":%u,\"done\":%llu,\"total\":%llu,\"started\":%llu,\"updated\":%llu,\"model\":\"%s\",\"saveId\":\"%s\",\"error\":\"%s\"}",
+        r->id,bx_phase_name(r->phase),bx_phase_name(r->failed_phase),r->phase==BX_COMPLETE?"true":"false",bx_percent(r),
+        (unsigned long long)r->done,(unsigned long long)r->total,(unsigned long long)r->started,(unsigned long long)r->updated,model,save,error);
+    return out;
+}
+static int record_reply(web_response_t* res,const bx_record* record)
+{
+    char* text=record_json(record);if(!text)return 0;
+    res->data=text;res->size=strlen(text);strcpy(res->type,".json");return 1;
+}
+static int import_error(web_response_t* res,const char* id,const char* error)
+{
+    bx_record r;
+    if(bx_state_get(id,&r)&&r.phase<BX_COMPLETE)bx_state_update(BX_ERROR,r.done,r.total,error,NULL);
+    if(bx_state_get(id,&r))return record_reply(res,&r);
+    return error_reply(res,error);
+}
+static int history_reply(web_response_t* res)
+{
+    bx_record* records=calloc(32,sizeof(bx_record));if(!records)return 0;
+    size_t count=bx_state_list(records,32);char* json=NULL;size_t length=0;
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"jobs\":[");
+    for(size_t i=0;ok&&i<count;i++){char* item=record_json(&records[i]);if(!item){ok=0;break;}ok=web_printf(&json,&length,"%s%s",i?",":"",item);free(item);}
+    if(ok)ok=web_printf(&json,&length,"]}");free(records);
+    if(!ok){free(json);return 0;}res->data=json;res->size=length;strcpy(res->type,".json");return 1;
+}
+static int backups_reply(web_response_t* res)
+{
+    DIR* dir=opendir(BX_ROOT "backups/");char* json=NULL;size_t length=0,count=0;
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"backups\":[");
+    if(dir){struct dirent* e;while(ok&&count<128&&(e=readdir(dir))){
+        if(strlen(e->d_name)!=36||strcmp(e->d_name+32,".zip"))continue;
+        char id[33],path[320];memcpy(id,e->d_name,32);id[32]=0;struct stat st;
+        if(!backup_path(path,sizeof(path),id,".zip")||lstat(path,&st)||!S_ISREG(st.st_mode))continue;
+        ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"bytes\":%llu,\"created\":%llu}",count?",":"",id,(unsigned long long)st.st_size,(unsigned long long)st.st_mtime);count++;
+    }closedir(dir);}
+    if(ok)ok=web_printf(&json,&length,"]}");
+    if(!ok){free(json);return 0;}res->data=json;res->size=length;strcpy(res->type,".json");return 1;
+}
+static int worlds_reply(web_response_t* res)
+{
+    refresh_models();char* json=NULL;size_t length=0;
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.0\",\"worlds\":[");
+    for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
+        ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
+    }
+    if(ok)ok=web_printf(&json,&length,"]}");
+    if(!ok){free(json);return 0;}res->data=json;res->size=length;strcpy(res->type,".json");return 1;
+}
 static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
-{(void)unused;if(!strcmp(req->resource,"/")&&req->method==WEB_METHOD_GET){res->data=malloc(bx_world_page_len+1);if(!res->data)return 0;memcpy(res->data,bx_world_page,bx_world_page_len);res->data[bx_world_page_len]=0;res->size=bx_world_page_len;strcpy(res->type,".html");return 1;}
- char prefix[64];snprintf(prefix,sizeof(prefix),"/api/%s/",bx_key);if(strncmp(req->resource,prefix,strlen(prefix)))return 0;const char* route=req->resource+strlen(prefix);
- if(!strcmp(route,"worlds")&&req->method==WEB_METHOD_GET){char* b=calloc(1,1024*1024);if(!b)return 0;size_t p=snprintf(b,1024*1024,"{\"ok\":true,\"version\":\"0.2.0\",\"worlds\":[");for(size_t i=0;i<bx_count;i++){char name[1024],sid[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(sid,sizeof(sid),bx_models[i]->dir_name);p+=snprintf(b+p,1024*1024-p,"%s{\"id\":%zu,\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",i,name,sid);}snprintf(b+p,1024*1024-p,"]}");res->data=b;res->size=strlen(b);strcpy(res->type,".json");return 1;}
- char operation[16],tail;unsigned index;if(sscanf(route,"%15[^/]/%u%c",operation,&index,&tail)!=2||index>=bx_count)return error_reply(res,"Modelo de mundo invalido.");
- if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"O console esta processando outro mapa. Aguarde.");
- int answer=0;char nonce[17],job[256],upload[300],stage[300],modelzip[300];if(!random_hex(nonce,8)){answer=error_reply(res,"Nao foi possivel gerar uma sessao segura.");goto unlock;}
- snprintf(job,sizeof(job),BX_ROOT "jobs/%s/",nonce);snprintf(upload,sizeof(upload),"%supload.zip",job);snprintf(stage,sizeof(stage),"%sfiles/",job);snprintf(modelzip,sizeof(modelzip),"%smodel.zip",job);if(mkdirs(stage)<0){answer=error_reply(res,"Nao foi possivel criar a pasta de trabalho.");goto cleanup;}
- if(!strcmp(operation,"template")&&req->method==WEB_METHOD_GET){if(template_zip(bx_models[index],modelzip)){/* Send bytes from memory so job files can be removed before returning. */FILE* f=fopen(modelzip,"rb");if(f){fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);if(n>0&&n<4*1024*1024){res->data=malloc(n);if(res->data&&fread(res->data,1,n,f)==(size_t)n){res->size=n;strcpy(res->type,".zip");answer=1;}else{free(res->data);res->data=NULL;}}fclose(f);}}if(!answer)answer=error_reply(res,"Falha ao ler os metadados do mundo modelo.");goto cleanup;}
- if(!strcmp(operation,"import")&&req->method==WEB_METHOD_POST){uint64_t total=0;
-  if(!receive_zip(req,upload)||!extract_checked(upload,stage,&total)){answer=error_reply(res,"O pacote esta incompleto, corrompido ou excede os limites.");goto cleanup;}
-  char file[512];snprintf(file,sizeof(file),"%slevel.dat",stage);if(!regular_file(file)){answer=error_reply(res,"O pacote nao contem level.dat.");goto cleanup;}snprintf(file,sizeof(file),"%sdb/CURRENT",stage);if(!regular_file(file)){answer=error_reply(res,"O pacote nao contem um banco Bedrock reconhecido.");goto cleanup;}
-  /* Ignore submitted Sony metadata: obtain it again from the selected local save. */
-  if(!template_zip(bx_models[index],modelzip)){answer=error_reply(res,"Nao foi possivel reler o modelo local.");goto cleanup;}
-  zip_t* mz=zip_open(modelzip,ZIP_RDONLY,NULL);if(!mz){answer=error_reply(res,"Falha ao conferir os metadados locais.");goto cleanup;}zip_close(mz);
-  /* Extracting the local model replaces level.dat, so preserve the mobile metadata. */
-  char levelcopy[512];snprintf(levelcopy,sizeof(levelcopy),"%smobile-level.dat",job);snprintf(file,sizeof(file),"%slevel.dat",stage);if(!copy_checked(file,levelcopy)){answer=error_reply(res,"Falha ao preservar level.dat.");goto cleanup;}
-  uint64_t unused_size;if(!extract_checked(modelzip,stage,&unused_size)||!copy_checked(levelcopy,file)){answer=error_reply(res,"Falha ao preparar os metadados do console.");goto cleanup;}
-  char new_id[64];if(!install_new(stage,total,bx_models[index],new_id,sizeof(new_id))){answer=error_reply(res,"O PS4 nao confirmou a criacao do save. Consulte o registro do aplicativo.");goto cleanup;}
-  char json[256];snprintf(json,sizeof(json),"{\"ok\":true,\"installed\":true,\"saveId\":\"%s\",\"note\":\"Gravacao concluida; abra o Minecraft para testar o mapa.\"}",new_id);answer=reply(res,json,".json");goto cleanup;
- }
- answer=error_reply(res,"Operacao nao reconhecida.");
-cleanup:remove_job(job,0);rmdir(job);
-unlock:pthread_mutex_unlock(&bx_lock);return answer;}
-
+{
+    (void)unused;
+    if(!strcmp(req->resource,"/")&&req->method==WEB_METHOD_GET){
+        res->data=malloc(bx_world_page_len+1);if(!res->data)return 0;
+        memcpy(res->data,bx_world_page,bx_world_page_len);res->data[bx_world_page_len]=0;
+        res->size=bx_world_page_len;strcpy(res->type,".html");return 1;
+    }
+    char prefix[64];snprintf(prefix,sizeof(prefix),"/api/%s/",bx_key);
+    if(strncmp(req->resource,prefix,strlen(prefix)))return 0;
+    const char* route=req->resource+strlen(prefix);
+    if(req->method==WEB_METHOD_GET){
+        if(!strcmp(route,"info")){
+            int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
+            if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.0\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":67108864,\"expandedLimit\":134217728,\"consoleTest\":\"pending\"}",firmware);
+            return reply(res,json,".json");
+        }
+        if(!strcmp(route,"history"))return history_reply(res);
+        if(!strcmp(route,"backups"))return backups_reply(res);
+        if(!strncmp(route,"job/",4)&&bx_id_valid(route+4)){
+            bx_record r;if(bx_state_get(route+4,&r))return record_reply(res,&r);
+            return reply(res,"{\"ok\":true,\"found\":false}",".json");
+        }
+        if(!strncmp(route,"backupfile/",11)&&bx_id_valid(route+11)){
+            char path[320];if(!backup_path(path,sizeof(path),route+11,".zip")||!regular_file(path))return error_reply(res,"Backup nao encontrado.");
+            res->data=strdup(path);return res->data!=NULL;
+        }
+    }
+    if(!strcmp(route,"worlds")&&req->method==WEB_METHOD_GET){
+        if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"Console ocupado. Aguarde a importacao.");
+        int ret=worlds_reply(res);pthread_mutex_unlock(&bx_lock);return ret;
+    }
+    char op[16]={0},model_id[32]={0},id[33]={0},extra;
+    int parts=sscanf(route,"%15[^/]/%31[^/]/%32[0-9a-f]%c",op,model_id,id,&extra);
+    if(parts<2||parts==4)return error_reply(res,"Operacao invalida.");
+    int is_import=!strcmp(op,"import")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
+    int is_backup=!strcmp(op,"backup")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
+    int is_template=!strcmp(op,"template")&&req->method==WEB_METHOD_GET&&parts==2&&!strchr(strchr(route,'/')+1,'/');
+    if(!is_import&&!is_backup&&!is_template)return error_reply(res,"Operacao invalida.");
+    if(is_import){bx_record r;if(bx_state_get(id,&r)){
+        if(strcmp(r.model,model_id))return error_reply(res,"Identificador ja usado com outro modelo.");
+        return record_reply(res,&r);
+    }}
+    if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"Console ocupado. Consulte o progresso antes de tentar novamente.");
+    int answer=0;save_entry_t* model=model_by_id(model_id);
+    if(!model){answer=error_reply(res,"Mundo modelo nao encontrado. Atualize a lista.");goto unlock;}
+    if(is_backup){
+        if(create_backup(model,id)){char json[160];snprintf(json,sizeof(json),"{\"ok\":true,\"backupId\":\"%s\"}",id);answer=reply(res,json,".json");}
+        else answer=error_reply(res,"Falha no backup. Limites: 64 MiB compactados e 128 MiB expandidos.");
+        goto unlock;
+    }
+    char nonce[33],job[256],upload[300],stage[300],modelzip[300];
+    if(is_import){int start=bx_state_begin(id,model_id);if(start!=1){bx_record r;answer=start==2&&bx_state_get(id,&r)?record_reply(res,&r):error_reply(res,"Nao foi possivel registrar a operacao.");goto unlock;}snprintf(nonce,sizeof(nonce),"%s",id);}
+    else if(!random_hex(nonce,16)){answer=error_reply(res,"Falha ao criar uma sessao segura.");goto unlock;}
+    snprintf(job,sizeof(job),BX_ROOT "jobs/%s/",nonce);snprintf(upload,sizeof(upload),"%supload.zip",job);
+    snprintf(stage,sizeof(stage),"%sfiles/",job);snprintf(modelzip,sizeof(modelzip),"%smodel.zip",job);
+    if(mkdirs(stage)<0){answer=is_import?import_error(res,id,"Falha ao criar a pasta de trabalho."):error_reply(res,"Falha na pasta de trabalho.");goto cleanup;}
+    if(is_template){
+        if(template_zip(model,modelzip)){
+            FILE* f=fopen(modelzip,"rb");if(f){fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);
+                if(n>0&&n<4*1024*1024){res->data=malloc(n);if(res->data&&fread(res->data,1,n,f)==(size_t)n){res->size=n;strcpy(res->type,".zip");answer=1;}else{free(res->data);res->data=NULL;}}fclose(f);
+            }
+        }
+        if(!answer)answer=error_reply(res,"Falha ao montar e ler os metadados do modelo.");
+        goto cleanup;
+    }
+    uint64_t total=0;
+    if(!bx_state_update(BX_RECEIVING,0,req->content_length>0?(uint64_t)req->content_length:0,NULL,NULL)||!receive_zip(req,upload)){
+        answer=import_error(res,id,"Envio incompleto ou limite de tamanho excedido.");goto cleanup;
+    }
+    if(!bx_state_update(BX_VALIDATING,0,0,NULL,NULL)||!extract_checked(upload,stage,&total,1)){
+        answer=import_error(res,id,"Pacote corrompido ou estrutura ZIP invalida.");goto cleanup;
+    }
+    if(!bx_state_update(BX_PREPARING,0,total,NULL,NULL)||!template_zip(model,modelzip)){
+        answer=import_error(res,id,"Nao foi possivel reler o modelo local.");goto cleanup;
+    }
+    char levelcopy[512],mobile[512];snprintf(levelcopy,sizeof(levelcopy),"%smobile-level.dat",job);snprintf(mobile,sizeof(mobile),"%slevel.dat",stage);
+    if(!copy_checked(mobile,levelcopy)){answer=import_error(res,id,"Falha ao preservar os dados do mapa.");goto cleanup;}
+    uint64_t model_size;
+    if(!extract_checked(modelzip,stage,&model_size,0)||!copy_checked(levelcopy,mobile)){
+        answer=import_error(res,id,"Falha ao preparar os metadados locais.");goto cleanup;
+    }
+    char model_level[512];snprintf(model_level,sizeof(model_level),"%sconsole-level.dat",job);
+    /* Compare the mobile header against the separately extracted console header. */
+    zip_t* mz=zip_open(modelzip,ZIP_RDONLY,NULL);zip_file_t* ml=mz?zip_fopen(mz,"level.dat",0):NULL;
+    FILE* mf=ml?fopen(model_level,"wb"):NULL;int header_ok=mf!=NULL;unsigned char buffer[8192];zip_int64_t got=0;
+    if(mf){while((got=zip_fread(ml,buffer,sizeof(buffer)))>0)if(!write_all(mf,buffer,got)){header_ok=0;break;}if(got<0)header_ok=0;if(fclose(mf))header_ok=0;}
+    if(ml)zip_fclose(ml);if(mz)zip_close(mz);
+    if(!header_ok||!validate_world(stage,model_level)){answer=import_error(res,id,"Mapa Bedrock invalido ou formato mais novo que o modelo.");goto cleanup;}
+    char new_id[64];
+    if(!install_new(stage,total,model,new_id,sizeof(new_id))){answer=import_error(res,id,"Falha ao criar, verificar ou desmontar o novo save. Confira o historico antes de repetir.");goto cleanup;}
+    if(!bx_state_update(BX_COMPLETE,total,total,NULL,new_id)){
+        answer=import_error(res,id,"O save pode ter sido gravado, mas o registro falhou. Confira o Minecraft.");goto cleanup;
+    }
+    bx_record complete;answer=bx_state_get(id,&complete)?record_reply(res,&complete):error_reply(res,"Falha ao confirmar o resultado.");
+cleanup:
+    remove_job(job,0);rmdir(job);
+unlock:
+    pthread_mutex_unlock(&bx_lock);return answer;
+}
+static void clean_interrupted_staging(void)
+{
+    DIR* d=opendir(BX_ROOT "jobs/");if(!d)return;
+    struct dirent* e;while((e=readdir(d))){
+        size_t n=strlen(e->d_name);if(n!=16&&n!=32)continue;
+        int valid=1;for(size_t i=0;i<n;i++)if(!isxdigit((unsigned char)e->d_name[i]))valid=0;
+        if(!valid)continue;char path[320];snprintf(path,sizeof(path),BX_ROOT "jobs/%s",e->d_name);
+        struct stat st;if(lstat(path,&st)||!S_ISDIR(st.st_mode))continue;
+        strlcat(path,"/",sizeof(path));remove_job(path,0);rmdir(path);
+    }closedir(d);
+}
 void bx_world_open(list_t* saves)
-{bx_count=0;list_node_t* node;save_entry_t* item;
- if(saves)for(node=list_head(saves);(item=list_get(node));node=list_next(node))if(bx_count<512&&item->type==FILE_TYPE_PS4&&(item->flags&SAVE_FLAG_HDD)&&item->title_id&&item->dir_name&&!strcmp(item->title_id,BX_TITLE)&&!strncmp(item->dir_name,"BedrockWorld",12)&&strrchr(item->dir_name,'@')&&strlen(item->dir_name)<32)bx_models[bx_count++]=item;
- if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
- OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
- if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: nao foi possivel iniciar a conexao local.");return;}
- show_message("BX World Bridge 0.2 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
- web_server_stop();memset(bx_key,0,sizeof(bx_key));}
+{
+    bx_owned_list=NULL;index_models(saves);
+    if(mkdirs(BX_ROOT "history/")<0||mkdirs(BX_ROOT "backups/")<0||!bx_state_init(BX_ROOT "history/")){
+        show_message("BX World Bridge: nao foi possivel iniciar o registro das operacoes.");return;
+    }
+    clean_interrupted_staging();
+    if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
+    OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
+    if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
+    show_message("BX World Bridge 0.3 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    web_server_stop();memset(bx_key,0,sizeof(bx_key));
+    if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
+}
+

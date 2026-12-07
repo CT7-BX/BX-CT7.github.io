@@ -4,13 +4,13 @@ import shutil,sys
 root=Path(__file__).resolve().parents[1]
 apollo=Path(sys.argv[1]).resolve()
 core=(root/'web/core.js').read_text()
-page=(root/'web/index.html').read_text().replace('/* CORE_PLACEHOLDER */',core).encode()
+page=(root/'web/index.html').read_text().replace('/* CORE_PLACEHOLDER */',core).replace('/* CLIENT_PLACEHOLDER */',(root/'web/client.js').read_text()).replace('/* UI_PLACEHOLDER */',(root/'web/ui.js').read_text()).encode()
 header='/* Generated web UI. SPDX-License-Identifier: GPL-3.0-or-later */\nstatic const unsigned char bx_world_page[] = {\n'
 header+='\n'.join(','.join(str(x) for x in page[p:p+32])+',' for p in range(0,len(page),32))
 header+='\n};\nstatic const unsigned long bx_world_page_len = sizeof(bx_world_page);\n'
 (apollo/'include/bx_world_page.h').write_text(header)
-shutil.copy(root/'native/bx_world.c',apollo/'source/bx_world.c')
-shutil.copy(root/'native/bx_world.h',apollo/'include/bx_world.h')
+for item in (root/'native').iterdir():
+    if item.suffix in ('.c','.h'):shutil.copy(item,apollo/('source' if item.suffix=='.c' else 'include')/item.name)
 # Upstream saves.h has no include guard; BX is included by both main and adapter.
 p=apollo/'include/saves.h'
 p.write_text('#pragma once\n'+p.read_text())
@@ -38,10 +38,11 @@ start='''\t/* BX opens its local receiver after all Apollo services are initiali
 s=s.replace('#include "saves.h"','#include "saves.h"\n#include "bx_world.h"',1).replace(anchor,start+anchor)
 s=s.replace('update_callback(!apollo_config.update);','/* BX uses explicit package updates. */')
 p.write_text(s)
-p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 00.20').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
+p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 00.30').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
 # Preserve the upstream credits and license while separating this fork's data.
 for p in (apollo/'include').glob('*.h'):
     s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')
     if s!=changed:p.write_text(changed)
 shutil.copy(root/'README.md',apollo/'BX-README.md')
 print('BX World Bridge native overlay applied; embedded page:',len(page),'bytes')
+

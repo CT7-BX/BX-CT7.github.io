@@ -1,38 +1,78 @@
-/* Browser-controller integration tests. No PS4 API is mocked as completed
- * unless the simulated server explicitly acknowledges installed:true. */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Controller integration uses the real ZIP/NBT core and HTTP client.
+ * Simulated native acknowledgements do not constitute PS4 execution tests.
+ */
 async function runUITests(fs,vm,platform,root) {
-  const html=await fs.readFile(root+'/web/index.html','utf8');
-  const core=await fs.readFile(root+'/web/core.js','utf8');
-  const script=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
-  const world=new Uint8Array(await fs.readFile(root+'/tests/test-data/world.mcworld'));
-  const newer=new Uint8Array(await fs.readFile(root+'/tests/test-data/newer.mcworld'));
-  const donor=new Uint8Array(await fs.readFile(root+'/tests/test-data/save.zip'));
-  let checks=0;
-  const check=(v,message)=>{if(!v)throw new Error(message);checks++;};
+  const [core,transport,ui]=await Promise.all(['core.js','client.js','ui.js'].map(n=>fs.readFile(root+'/web/'+n,'utf8')));
+  const bytes=async name=>new Uint8Array(await fs.readFile(root+'/tests/test-data/'+name));
+  const world=await bytes('world.mcworld'),newer=await bytes('newer.mcworld'),donor=await bytes('save.zip'),backup=await bytes('console-backup.zip');
+  const model='BedrockWorldabc123XYZ0@P1',key='0123456789abcdef0123456789abcdef';
+  let checks=0;const check=(v,m)=>{if(!v)throw new Error(m);checks++;};
   function setup(mode='success'){
-    const nodes=new Map(),requests=[];let api;
-    const node=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',textContent:'',className:'',hidden:false,disabled:false,files:[],events:{},addEventListener(name,fn){this.events[name]=fn;},replaceChildren(...items){this.children=items;}});return nodes.get(id);};
-    function XHR(){this.upload={};this.open=(method,path)=>{this.path=path;requests.push({method,path});};this.setRequestHeader=()=>{};this.send=bytes=>{
-      if(mode==='network'){this.onerror();return;}
-      const out=api.openZip(bytes);check(out.entries.has('level.dat')&&out.entries.has('db/CURRENT'),'Upload must contain a flat Bedrock world');check(![...out.entries.keys()].some(p=>p.startsWith('PS4/')),'No USB export prefix sent to native installer');
-      this.status=200;this.responseText=JSON.stringify(mode==='server-error'?{ok:false,error:'Native write failed'}:mode==='not-installed'?{ok:true,installed:false}:{ok:true,installed:true,saveId:'BedrockWorldnew1234567@P1'});
-      this.upload.onprogress({lengthComputable:true,loaded:bytes.length,total:bytes.length});this.onload();
+    const nodes=new Map(),requests=[],jobs=new Map(),blobs=new Map(),saved=new Map();let sends=0,api,clicked;
+    let stored=mode==='empty'?[]:[{id:'a'.repeat(32),created:1,bytes:backup.length}];
+    function element(id='') {return {id,value:'',textContent:'',className:'',hidden:false,disabled:false,files:[],events:{},children:[],addEventListener(n,f){this.events[n]=f;},appendChild(x){this.children.push(x);},replaceChildren(...x){this.children=x;if(['model','backups'].includes(id))this.value=x[0]?.value||'';},click(){clicked=this;}};}
+    const node=id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id);};
+    const json=value=>({ok:true,headers:{get:()=> 'application/json'},json:async()=>value});
+    const file=value=>({ok:true,headers:{get:()=> 'application/zip'},arrayBuffer:async()=>value.buffer.slice(value.byteOffset,value.byteOffset+value.length)});
+    function XHR(){this.upload={};this.open=(method,path)=>{this.path=path;requests.push({method,path});};this.setRequestHeader=()=>{};this.send=data=>{
+      sends++;const id=this.path.split('/').pop();const zip=api.openZip(data);
+      check(zip.entries.has('level.dat')&&zip.entries.has('db/CURRENT'),'Native upload must be a flat Bedrock world');
+      check(![...zip.entries.keys()].some(p=>p.startsWith('PS4/')),'USB export folders must not be sent to native installer');
+      const record=mode==='server-error'?{ok:true,found:true,jobId:id,status:'error',installed:false,error:'Native write failed',saveId:'BedrockWorldpartial@P1'}:{ok:true,found:true,jobId:id,status:'complete',installed:true,saveId:'BedrockWorldnew'+sends+'@P1',started:10,progress:100};
+      if(mode!=='network-before-job')jobs.set(id,record);
+      if(mode==='stop')node('stop').events.click();
+      this.upload.onprogress({lengthComputable:true,loaded:data.length,total:data.length});
+      if(mode==='network-after-write'||mode==='network-before-job'){this.onerror();return;}
+      this.status=200;this.responseText=JSON.stringify(record);this.onload();
     };}
-    const context=vm.createContext({...platform,setTimeout,clearTimeout,document:{getElementById:node,createElement:()=>({})},location:{hash:'',pathname:'/'},history:{replaceState(){}},XMLHttpRequest:XHR,
-      fetch:async(path)=>{requests.push({method:'GET',path});if(path.endsWith('/worlds'))return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,worlds:mode==='empty'?[]:[{id:0,name:'Modelo local',saveId:'BedrockWorldabc123XYZ0@P1'}]})};return {ok:true,headers:{get:()=> 'application/zip'},arrayBuffer:async()=>donor.buffer.slice(donor.byteOffset,donor.byteOffset+donor.length)};}});
-    vm.runInContext(core+'\nglobalThis.api=Bridge;\n'+script,context);api=context.api;
-    return {node,requests,click:async id=>node(id).events.click(),change:async id=>node(id).events.change()};
+    const fetch=async(path,opts={})=>{
+      requests.push({method:opts.method||'GET',path});
+      const route=path.slice(('/api/'+key+'/').length);
+      if(route==='info')return json({ok:true,version:'0.3.0',firmware:'13.53',titleId:'CUSA00265'});
+      if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
+      if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
+      if(route==='backups')return json({ok:true,backups:stored});
+      if(route.startsWith('template/'))return file(donor);
+      if(route.startsWith('backupfile/'))return file(backup);
+      if(route.startsWith('backup/')){const id=route.split('/').pop();stored.push({id,created:2,bytes:backup.length});return json({ok:true,backupId:id});}
+      if(route.startsWith('job/'))return json(jobs.get(route.slice(4))||{ok:true,found:false});
+      throw new Error('Unexpected request: '+route);
+    };
+    const context=vm.createContext({...platform,fetch,XMLHttpRequest:XHR,
+      setTimeout:(fn,ms)=>{const t=setTimeout(fn,ms);if(ms>=10000)t.unref?.();return t;},clearTimeout,setInterval,clearInterval,
+      document:{getElementById:node,createElement:()=>element()},window:{addEventListener(){}},location:{hash:'',pathname:'/'},history:{replaceState(){}},
+      sessionStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
+      URL:{createObjectURL:blob=>{const id='blob:'+blobs.size;blobs.set(id,blob);return id;},revokeObjectURL(){}},
+    });
+    vm.runInContext(core+'\nglobalThis.api=Bridge;\n'+transport+'\n'+ui,context);api=context.api;
+    return {node,requests,jobs,blobs,saved,api,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
   }
-  async function connect(t){t.node('key').value='0123456789abcdef0123456789abcdef';await t.click('connect');}
-  async function select(t,data=world){t.node('model').value='0';t.node('world').files=[{size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await t.change('world');}
-  let t=setup();await connect(t);await select(t);check(!t.node('install').disabled,'Connected page accepts a map');await t.click('install');check(t.requests.length===3,'One worlds lookup, one model read, one upload');check(t.requests[2].method==='POST','Final install requires POST');check(t.node('status').textContent.includes('Novo mundo gravado'),'Success only after server acknowledgement');check(t.node('install').disabled,'Repeated click disabled after confirmed installation');
-  t=setup('server-error');await connect(t);await select(t);await t.click('install');check(t.node('status').className==='error'&&t.node('status').textContent==='Native write failed','Native error never presented as success');
-  t=setup('not-installed');await connect(t);await select(t);await t.click('install');check(t.node('status').className==='error','ok:true without installed:true must fail');
-  t=setup('network');await connect(t);await select(t);await t.click('install');check(t.node('status').textContent.includes('pode ter começado'),'Ambiguous network failure warns about possible completion');
-  t=setup();await connect(t);await select(t,newer);await t.click('install');check(!t.requests.some(r=>r.method==='POST'),'Newer worlds must be rejected before any upload');
-  t=setup('empty');await connect(t);check(t.node('import').hidden&&t.node('status').className==='error','No model means no import enabled');
-  t=setup();t.node('key').value='invalid';await t.click('connect');check(t.requests.length===0,'Malformed pairing code never sent');
-  return {checks,status:'passed',scope:'Browser request sequence and error reporting; no native PS4 execution'};
+  async function connect(t){t.node('key').value=key;await t.click('connect');}
+  let t=setup();await connect(t);check(!t.node('connected').hidden,'Pairing opens the dashboard');check(t.node('metrics').children.some(e=>e.textContent.includes('13.53')),'Firmware is informational and shown');
+  await t.select();t.node('world').files.push({...t.node('world').files[0],name:'Segundo.mcworld'});await t.click('install');
+  check(t.sends===2&&t.jobs.size===2,'Two queued worlds have distinct operation IDs and one POST each');
+  check(t.node('status').textContent.includes('2 de 2'),'Queue reports both native confirmations');check(t.node('install').disabled,'Completed queue cannot be submitted by a repeated click');
+  await t.click('report');const report=JSON.parse(await t.blobs.get(t.clicked.href).text());
+  check(report.results.length===2&&report.console.firmware==='13.53','Diagnostic has results and console information');check(!JSON.stringify(report).includes(key),'Pairing credential must not appear in exported diagnostic');
+  await t.click('backup');check(!t.node('download-backup').hidden&&t.node('download-backup').href.includes('/backupfile/'),'Backup yields a local download link');
+  await t.click('export');const exported=new Uint8Array(await t.blobs.get(t.node('download-mobile').href).arrayBuffer());const mobile=t.api.openZip(exported);
+  check(mobile.entries.has('level.dat')&&!mobile.entries.has('sce_sys/param.sfo'),'Mobile export strips Sony metadata');
+  await t.click('restore');check(t.sends===3&&t.node('status').textContent.includes('novo mundo'),'Backup restore uses another new-world import');
+  t=setup('network-after-write');await connect(t);await t.select();await t.click('install');
+  check(t.sends===1&&t.node('status').textContent.includes('1 de 1'),'Network loss after write recovers the durable receipt without another POST');
+  t=setup('network-before-job');await connect(t);await t.select();await t.click('install');
+  check(t.sends===1&&t.node('status').className==='error','An unconfirmed operation must not be blindly submitted again');
+  check(!t.node('resume').hidden,'Recovery control retains the last operation identity');
+  await t.click('install');check(t.sends===1,'Repeating an unconfirmed queue consults its existing operation and does not POST again');
+  t=setup('server-error');await connect(t);await t.select();await t.click('install');
+  check(t.node('status').className==='error'&&t.node('status').textContent.includes('Native write failed'),'Native failure is not displayed as completed');
+  t=setup('stop');await connect(t);await t.select();t.node('world').files.push({...t.node('world').files[0],name:'Not sent.mcworld'});await t.click('install');
+  check(t.sends===1&&t.node('status').textContent.includes('fila foi parada'),'Stopping a queue finishes its current writer and sends no next map');
+  t=setup();await connect(t);await t.select(newer);await t.click('install');check(t.sends===0&&t.node('status').className==='error','Version check rejects a newer map before upload');
+  t=setup('empty');await connect(t);check(t.node('install').disabled&&t.node('status').textContent.includes('Nenhum mundo'),'No donor world disables import with a useful explanation');
+  t=setup();t.node('key').value='invalid';await t.click('connect');check(t.requests.length===0,'Invalid credentials never start an operation');
+  return {checks,status:'passed',scope:'Queue, backup/restore, mobile export, recovery and diagnostic controller; no real PS4 execution'};
 }
 if(typeof module!=='undefined')module.exports=runUITests;
-if(typeof require!=='undefined'&&require.main===module){runUITests(require('node:fs/promises'),require('node:vm'),{TextEncoder,TextDecoder,Uint8Array,Uint32Array,DataView,ArrayBuffer,Blob,DecompressionStream,AbortController},require('node:path').join(__dirname,'..')).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});}
+if(typeof require!=='undefined'&&require.main===module){runUITests(require('node:fs/promises'),require('node:vm'),{TextEncoder,TextDecoder,Uint8Array,Uint32Array,DataView,ArrayBuffer,Blob,DecompressionStream,AbortController,crypto:require('node:crypto').webcrypto},require('node:path').join(__dirname,'..')).then(console.log).catch(e=>{console.error(e);process.exitCode=1;});}

@@ -68,7 +68,7 @@ const Bridge = (() => {
     const out=new Uint8Array(pos+cd+22);let p=0;for(const a of [...parts,...records,end]){out.set(a,p);p+=a.length;}return out;
   }
   function parseSFO(raw) {
-    const b=u8(raw),d=view(b);if(b.length<20||d.getUint32(0,true)!==0x46535000)fail('param.sfo inválido; exporte um save descriptografado pelo Apollo.');
+    const b=u8(raw),d=view(b);if(b.length<20||d.getUint32(0,true)!==0x46535000)fail('O console retornou um param.sfo inválido. Atualize a lista de mundos.');
     const kt=d.getUint32(8,true),dt=d.getUint32(12,true),n=d.getUint32(16,true),fields=new Map();
     if(n>512||20+n*16>kt||kt>dt||dt>b.length)fail('Estrutura do param.sfo inválida.');
     for(let i=0;i<n;i++) {const p=20+16*i,k=kt+d.getUint16(p,true),fmt=d.getUint16(p+2,true),len=d.getUint32(p+4,true),max=d.getUint32(p+8,true),at=dt+d.getUint32(p+12,true);let e=k;while(e<dt&&b[e])e++;if(k>=dt||e===dt||len>max||at+max>b.length)fail('Campo do param.sfo inválido.');const name=dec.decode(b.subarray(k,e));if(fields.has(name))fail('param.sfo com campos duplicados.');fields.set(name,{fmt,at,len,max,text:fmt===0x204?dec.decode(b.subarray(at,at+len)).replace(/\0+$/,''):null});}
@@ -87,23 +87,23 @@ const Bridge = (() => {
   const compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i]?1:-1;return 0;};
   const ignored=p=>p.startsWith('__MACOSX/')||p.split('/').some(s=>s==='.DS_Store'||s.startsWith('._'));
   function worldRoot(zip){const roots=[...zip.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)level\.dat$/.test(p)).map(p=>p.slice(0,-9)).filter(root=>[...zip.entries.keys()].some(p=>p.startsWith(root+'db/')&&!p.endsWith('/')));if(roots.length!==1)fail('Selecione um único mundo Bedrock com level.dat e pasta db/.');return roots[0];}
-  async function inspect(worldBytes,saveBytes,onProgress=()=>{}) {
+  async function inspect(worldBytes,saveBytes,onProgress=()=>{},options={}) {
     onProgress('Conferindo os arquivos ZIP…');const world=openZip(worldBytes),save=openZip(saveBytes);
     if(world.total+save.total>LIMIT)fail('A soma dos arquivos descompactados ultrapassa 128 MiB.');
-    const sfoPaths=[...save.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)sce_sys\/param\.sfo$/.test(p));if(sfoPaths.length!==1)fail('O ZIP do Apollo precisa conter um único save descriptografado, com sce_sys/param.sfo.');
+    const sfoPaths=[...save.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)sce_sys\/param\.sfo$/.test(p));if(sfoPaths.length!==1)fail('O modelo precisa conter um único save descriptografado, com sce_sys/param.sfo.');
     const prefix=sfoPaths[0].slice(0,-17),fields=parseSFO(await save.entries.get(sfoPaths[0]).read());
-    if(fields.get('TITLE_ID')?.text!=='CUSA00265')fail('O save modelo não é do CUSA00265. Exporte um mundo criado no seu Minecraft.');
+    if(fields.get('TITLE_ID')?.text!=='CUSA00265')fail('O modelo não é do CUSA00265. Selecione um mundo criado na sua instalação.');
     const saveId=fields.get('SAVEDATA_DIRECTORY')?.text;if(!/^BedrockWorld[A-Za-z0-9_-]+@P[1-4]$/.test(saveId||''))fail('O modelo não é um save de mundo Bedrock reconhecido.');
     if(!save.entries.get(prefix+'sce_sys/keystone')?.size)fail('O save modelo não contém sce_sys/keystone.');
-    if(!save.entries.has(prefix+'level.dat'))fail('O modelo não contém level.dat. Exporte o mundo inteiro pelo Apollo.');
-    if([...save.entries.keys()].some(p=>!ignored(p)&&!p.endsWith('/')&&!p.startsWith(prefix)))fail('O ZIP modelo contém arquivos fora do save. Compacte apenas a pasta de um mundo.');
+    if(!save.entries.has(prefix+'level.dat'))fail('O modelo não contém level.dat. Atualize a lista e escolha outro mundo.');
+    if([...save.entries.keys()].some(p=>!ignored(p)&&!p.endsWith('/')&&!p.startsWith(prefix)))fail('O modelo contém arquivos fora da pasta de um único mundo.');
     const root=worldRoot(world);const wm=levelMeta(await world.entries.get(root+'level.dat').read()),sm=levelMeta(await save.entries.get(prefix+'level.dat').read()),wv=version(wm.meta),sv=version(sm.meta);
     if(compare(wv,sv)>0||wm.storage>sm.storage)fail('O mapa foi salvo numa versão mais recente que o modelo do PS4. Esta ferramenta não faz downgrade.');
     const min=wm.meta.MinimumCompatibleClientVersion||wm.meta.minimumCompatibleClientVersion;
     if(Array.isArray(min)&&min.length>=3&&compare(min,sv)>0)fail('O mapa exige uma versão de Minecraft superior à do modelo.');
     const files=new Map(),warnings=[];let tables=0;
     onProgress('Verificando os dados do mundo…');
-    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/'))fail('O mapa de celular contém metadados de PS4 inesperados.');const data=await entry.read();if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}files.set(rel,data);}
+    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}const data=await entry.read();if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}files.set(rel,data);}
     const current=files.get('db/CURRENT');if(!current)fail('O mundo não contém db/CURRENT.');const manifest=dec.decode(current).trim();if(!/^MANIFEST-\d+$/.test(manifest)||!files.has('db/'+manifest))fail('O manifesto do banco de dados está ausente.');
     if(!tables)warnings.push('Mundo sem tabelas .ldb/.sst: os dados podem estar apenas no log. A estrutura interna do banco não foi validada.');
     for(const n of ['world_behavior_packs.json','world_resource_packs.json'])if(files.has(n)){let packs;try{packs=JSON.parse(dec.decode(files.get(n)));}catch{fail(n+' está danificado.');}if(!Array.isArray(packs))fail(n+' precisa conter uma lista.');if(packs.length)warnings.push('O mundo referencia complementos/texturas. Arquivos externos ou protegidos podem faltar no PS4.');}
@@ -116,5 +116,17 @@ const Bridge = (() => {
     const report={tool:'BX World Bridge',version:'0.1.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
-  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,inspect,packageSave,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  async function exportWorld(input) {
+    const zip=openZip(input),root=worldRoot(zip),files=new Map();
+    levelMeta(await zip.entries.get(root+'level.dat').read());
+    for(const [path,entry] of zip.entries){
+      if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;
+      const rel=path.slice(root.length);
+      if(rel==='sce_sys'||rel.startsWith('sce_sys/'))continue;
+      files.set(rel,await entry.read());
+    }
+    return zipStore(files);
+  }
+  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,inspect,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
+

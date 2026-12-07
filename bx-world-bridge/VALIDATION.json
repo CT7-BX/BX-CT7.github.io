@@ -1,16 +1,14 @@
 {
-  "browser_packaging_checks": 27,
-  "native_path_sfo_checks": 171,
-  "native_sanitizers": [
+  "version": "0.3.0",
+  "format_checks": 27,
+  "controller_checks": 33,
+  "native_metadata_checks": 171,
+  "durable_state_suite": "passed: restart recovery, no replay, phase order, corrupt receipts, concurrent admission",
+  "sanitizers": [
     "AddressSanitizer",
     "UBSan"
   ],
-  "native_overlay": "applied to pinned upstream sources",
+  "build": "pending CI",
   "ps4_execution": "not tested",
-  "minecraft_load": "not tested",
-  "build": "success",
-  "browser_controller_checks": 17,
-  "build_run_id": 47739282797,
-  "compiled_commit": "9bea03e1855e7816651a28b7e4c3eb692be88841",
-  "pkg_structure_validation": "passed"
+  "minecraft_load": "not tested"
 }
