@@ -34,7 +34,7 @@ async function runUITests(fs,vm,platform,root) {
       if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
-      if(route==='info')return json({ok:true,version:'0.7.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
+      if(route==='info')return json({ok:true,version:'0.8.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='fscheck')return json({ok:true,passed:true,stage:'complete',errno:0});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
@@ -110,6 +110,35 @@ async function runUITests(fs,vm,platform,root) {
   const injected=new t.Client(key,{fetch:async(path,options)=>{injectedCalls++;return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,path,method:options.method})};}});
   const injectedResult=await injected.request('info');
   check(injectedCalls===1&&injectedResult.path==='/api/'+key+'/info'&&injectedResult.method==='GET','Injected transports still receive the correct route and request options');
+  let staged=0,uploads=0,commits=0,receipt=null,backupReads=0;
+  const chunkClient=new t.Client(key,{delay:async()=>{},fetch:async(path,options)=>{
+    const route=path.slice(38).split('/');
+    let data;
+    if(route[0]==='job')data=receipt||{ok:true,found:false};
+    else if(route[0]==='chunk'){
+      if(options.method==='POST'){
+        check(Number(route[4])===staged,'Chunk starts at the last confirmed offset');
+        staged+=options.body.size;
+        if(++uploads===1)throw new Error('Simulated lost acknowledgement');
+      }
+      data={ok:true,offset:staged};
+    }else if(route[0]==='commit'){
+      commits++;receipt=data={ok:true,found:true,status:'complete',installed:true,saveId:model};
+    }else if(route[0]==='backup-size')data={ok:true,bytes:backup.length};
+    else if(route[0]==='backup-part'){
+      if(++backupReads===1)throw new Error('Simulated connection loss on download');
+      const at=Number(route[2]);
+      return {ok:true,headers:{get:()=> 'application/zip'},arrayBuffer:async()=>backup.slice(at,at+16).buffer};
+    }else throw new Error('Unexpected request '+path);
+    return {ok:true,headers:{get:()=> 'application/json'},json:async()=>data};
+  }});
+  chunkClient.chunkBytes=16;
+  const candidate=new Blob([new Uint8Array(33)]);
+  const operation='d'.repeat(32);
+  await chunkClient.install(model,operation,candidate);
+  await chunkClient.install(model,operation,candidate);
+  check(staged===33&&uploads===3&&commits===1,'Resume skips acknowledged blocks and preserves idempotent commit');
+  check(Buffer.from(await chunkClient.readBackup('a'.repeat(32))).equals(Buffer.from(backup)),'Retried backup read starts at the missed offset');
   return {checks,status:'passed',scope:'Queue, backup/restore, mobile export, recovery and diagnostic controller; no real PS4 execution'};
 }
 if(typeof module!=='undefined')module.exports=runUITests;

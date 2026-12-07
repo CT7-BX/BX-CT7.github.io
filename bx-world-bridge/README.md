@@ -1,4 +1,4 @@
-# BX World Bridge 0.7.0
+# BX World Bridge 0.8.0
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -64,7 +64,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.70. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.80. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 
@@ -98,3 +98,11 @@ Diagnóstico de cabeçalhos PNG, estimativa RGBA, maiores texturas, tamanho do b
 O painel analisa manifestos v2 de pacotes de recursos e comportamento em .mcpack e nos .mcpack internos de um .mcaddon, incluindo dependências entre os pacotes fornecidos. O relatório não garante compatibilidade com o jogo. Mundos incorporados e outros formatos de manifesto estão fora desse diagnóstico.
 
 O editor renomeia um único mapa válido em uma nova cópia .mcworld sem compressão, limitada a 256 MiB. Preserva os bytes do banco e dos complementos e atualiza apenas LevelName e levelname.txt dentro da cópia. A verificação de estrutura pode apontar problemas na origem, mas não tenta consertar LevelDB.
+
+## 0.8.0 — edição, recuperação e transferências
+
+O editor prepara uma cópia .mcworld com prévia. Pode alterar campos NBT conhecidos quando já existem com o tipo esperado. Para complementos, aceita manifestos v2, detecta colisões de UUID e exige dependências ativas no mundo. Rejeita pacotes de script na instalação pelo editor. A recuperação pode copiar level.dat_old para um level.dat ausente ou ilegível. LevelDB permanece intacto.
+
+As importações usam blocos de 1 MiB com confirmação de posição e registro de instalação separado. Reescolher o mesmo arquivo e modelo na mesma aba permite retomar um envio. A área parcial aceita uma operação por vez e é descartada ao reiniciar o receptor ou após 15 minutos de inatividade, na próxima consulta de transferência. Os backups usados pela restauração, exportação e duplicação são lidos em blocos com novas tentativas. Os limites de tamanho continuam válidos e a preparação do ZIP ainda usa a memória do navegador.
+
+A fila pode guardar um backup do mundo de referência antes da importação. A duplicação faz backup e importa em um novo save. A consulta de atualização acessa a API pública do GitHub quando acionada.

@@ -164,3 +164,86 @@ with tempfile.TemporaryDirectory(prefix='bx-layout-') as td:
         elif i%8==1:(base/rel/('level.dat_old' if fallback else 'level.dat')).write_bytes(level[:-1]);check_layout()
         else:check_layout(rel+'/'+('level.dat_old' if fallback else 'level.dat'))
     print(f'{checks} native world layout tests passed (flat/nested/fallback/ambiguous/symlink/depth/invalid/random).')
+
+# Compile the production block handlers on the host with simulated HTTP bodies.
+transfer_code=source[source.index('static void clear_transfer('):source.index('static int bx_handler(')]
+transfer_state=source[source.index('static struct {'):source.index('static list_t* bx_owned_list;')]
+transfer_host=r'''
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#define BX_ROOT "./"
+#define BX_MAX_INPUT (256ULL*1024*1024)
+#define BX_MAX_ZIP (512ULL*1024*1024)
+#define BX_CHUNK_BYTES (1024*1024)
+#define BX_CHUNK_IDLE 900
+#define WEB_METHOD_GET 1
+#define WEB_METHOD_POST 2
+typedef struct { int method, content_length, available; const char *body; } web_request_t;
+typedef struct { char *data; size_t size; char type[8]; } web_response_t;
+typedef int bx_record;
+static pthread_mutex_t bx_lock=PTHREAD_MUTEX_INITIALIZER;
+static int bx_id_valid(const char* p){return strlen(p)==32&&strspn(p,"0123456789abcdef")==32;}
+static int bx_state_get(const char* p,bx_record* r){(void)p;(void)r;return 0;}
+static int model_by_id(const char* p){return !strcmp(p,"model");}
+static int web_body_read(web_request_t* req,void* data,size_t len){
+    if(!req->available)return 0;
+    if(len>(size_t)req->available)len=(size_t)req->available;
+    memcpy(data,req->body,len);
+    req->available-=(int)len;req->body+=len;return (int)len;
+}
+static int mkdirs(const char* path){
+    char folder[300];snprintf(folder,sizeof(folder),"%s",path);
+    *strrchr(folder,'/')=0;
+    return mkdir(folder,0700)==0||errno==EEXIST?0:-1;
+}
+static void remove_job(const char* path,unsigned depth){
+    (void)depth;char file[320];snprintf(file,sizeof(file),"%supload.zip",path);unlink(file);
+}
+static int reply(web_response_t* r,const char* text,const char* type){
+    r->data=strdup(text);r->size=strlen(text);strcpy(r->type,type);return r->data!=NULL;
+}
+static int error_reply(web_response_t* r,const char* text){return reply(r,text,".json");}
+static int backup_path(char* out,size_t n,const char* id,const char* suffix){
+    return bx_id_valid(id)&&snprintf(out,n,"backups/%s%s",id,suffix)<(int)n;
+}
+'''+transfer_state+transfer_code+r'''
+#define ID "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+static void test_chunk(int method,int requested,int available,int offset,const char* data,const char* expected){
+    char route[128];snprintf(route,sizeof(route),"chunk/model/" ID "/5/%d",offset);
+    web_request_t req={method,requested,available,data};
+    web_response_t res={0};assert(chunk_reply(&req,&res,route));
+    assert(strstr(res.data,expected));free(res.data);
+}
+int main(void){
+    assert(!mkdir("jobs",0700)&&!mkdir("backups",0700));
+    test_chunk(WEB_METHOD_POST,3,2,0,"ab","Bloco incompleto");
+    test_chunk(WEB_METHOD_GET,0,0,0,"","\"offset\":0");
+    test_chunk(WEB_METHOD_POST,3,3,0,"abc","\"offset\":3");
+    test_chunk(WEB_METHOD_POST,3,3,0,"xyz","\"offset\":3");
+    test_chunk(WEB_METHOD_POST,3,3,3,"xyz","Bloco acima");
+    test_chunk(WEB_METHOD_POST,2,2,3,"de","\"offset\":5");
+    FILE* f=fopen("jobs/" ID "/upload.zip","rb");assert(f);
+    char got[8]={0};assert(fread(got,1,sizeof(got),f)==5&&!strcmp(got,"abcde"));assert(!fclose(f));
+    f=fopen("backups/" ID ".zip","wb");assert(f&&fwrite(got,1,5,f)==5&&!fclose(f));
+    web_response_t res={0};
+    assert(backup_chunk_reply(&res,"backup-size/" ID)&&strstr(res.data,"\"bytes\":5"));free(res.data);
+    assert(backup_chunk_reply(&res,"backup-part/" ID "/3")&&res.size==2&&!memcmp(res.data,"de",2));free(res.data);
+    clear_transfer();assert(!bx_transfer.id[0]&&access("jobs/" ID "/upload.zip",F_OK));
+    return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='bx-transfer-') as td:
+    tmp=Path(td)
+    (tmp/'transfer.c').write_text(transfer_host)
+    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-pthread','transfer.c','-o','transfer-test'],cwd=tmp,check=True)
+    subprocess.run(['./transfer-test'],cwd=tmp,check=True)
+    print('Native block upload, duplicate offset, incomplete body and backup block checks passed.')

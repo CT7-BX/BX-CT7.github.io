@@ -94,7 +94,7 @@ const Bridge = (() => {
   const ignored=p=>p.startsWith('__MACOSX/')||p.split('/').some(s=>s==='.DS_Store'||s.startsWith('._'));
   function worldRoot(zip){const roots=[...zip.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)level\.dat$/.test(p)).map(p=>p.slice(0,-9)).filter(root=>[...zip.entries.keys()].some(p=>p.startsWith(root+'db/')&&!p.endsWith('/')));if(roots.length!==1)fail('Selecione um único mundo Bedrock com level.dat e pasta db/.');return roots[0];}
   // Analyze embedded pack metadata without executing scripts or altering source files.
-  async function inspectAddon(input, name) {
+  async function indexAddon(input, name) {
     const archive = openZip(input);
     const bundle = /\.mcaddon$/i.test(name);
     if (!bundle && !/\.mcpack$/i.test(name)) fail('Selecione um .mcpack ou .mcaddon.');
@@ -118,6 +118,7 @@ const Bridge = (() => {
       const folder = (resource ? 'resource_packs' : 'behavior_packs') + '/pack-' + (++count);
       for (const [file, content] of zip.entries) {
         if (file.startsWith(root) && !file.endsWith('/') && !ignored(file)) {
+          if (virtual.entries.size >= 12000) fail('Arquivos demais no conjunto de complementos.');
           virtual.entries.set(folder + '/' + file.slice(root.length), content);
         }
       }
@@ -139,6 +140,11 @@ const Bridge = (() => {
     } else {
       await index(archive, name);
     }
+    return {virtual, issues, expanded};
+  }
+
+  async function inspectAddon(input, name) {
+    const {virtual, issues, expanded} = await indexAddon(input, name);
     const audit = await auditPacks(virtual, '');
     const seen = new Set();
     for (const pack of audit.packs) {
@@ -174,7 +180,14 @@ const Bridge = (() => {
         const cubes=content.filter(n=>/^textures\/environment\/overworld_cubemap\/cubemap_[0-5]\.png$/i.test(n));
         const missing=cubes.length?[0,1,2,3,4,5].filter(i=>!cubes.some(n=>n.toLowerCase().endsWith('/cubemap_'+i+'.png'))):[];
         const enabled=active.some(r=>r.kind===kind&&r.id===id&&same(r.version,m.header.version));
-        const pack={folder,kind,id,name:String(m.header.name||folder),version:m.header.version,modules,modulesValid,dependencies:deps,enabled,legacy,sky,missingCubemap:missing};
+        const effects={particles:0,animations:0,controllers:0};
+        for(const path of content){
+          if(!/\.json$/i.test(path))continue;
+          if(path.startsWith('particles/'))effects.particles++;
+          else if(path.startsWith('animations/'))effects.animations++;
+          else if(path.startsWith('animation_controllers/'))effects.controllers++;
+        }
+        const pack={folder,kind,id,name:String(m.header.name||folder),version:m.header.version,modules,modulesValid,dependencies:deps,enabled,legacy,sky,missingCubemap:missing,effects};
         packs.push(pack);
         if(enabled&&legacy)issues.push(pack.name+': shader GLSL/HLSL legado; compatibilidade RenderDragon não garantida.');
         if(enabled&&missing.length)issues.push(pack.name+': faces cubemap ausentes: '+missing.join(', '));
@@ -202,13 +215,34 @@ const Bridge = (() => {
     if(!width||!height||width>65536||height>65536)return null;
     return {width,height,rgbaBytes:width*height*4};
   }
+  function tableFooterReadable(bytes){
+    // LevelDB footer stores two bounded varint block handles, followed by padding and magic.
+    const end=bytes.length-48;
+    if(end<0)return false;
+    let at=end;
+    const read=()=>{
+      let value=0;
+      for(let scale=1;at<end+40&&scale<=LIMIT;scale*=128){
+        const byte=bytes[at++];
+        value+=(byte&127)*scale;
+        if(value>LIMIT)return null;
+        if(!(byte&128))return value;
+      }
+      return null;
+    };
+    for(let i=0;i<2;i++){
+      const offset=read(),size=read();
+      if(offset===null||size===null||offset+size+5>end)return false;
+    }
+    return bytes.subarray(at,end+40).every(byte=>byte===0);
+  }
   function performanceReport(stats,addons,wm){
     const packs=addons.packs.map(p=>({...p,textureStats:stats.packs.get(p.folder)||{count:0,rgbaBytes:0,maxTexture:null,large:[]}}));
     const active=packs.filter(p=>p.enabled);
     const unknownActive=addons.active.some(r=>packs.filter(p=>p.kind===r.kind&&p.id===r.id&&JSON.stringify(p.version)===JSON.stringify(r.version)).length!==1);
     const deps=new Set(packs.flatMap(p=>p.dependencies.filter(d=>typeof d?.uuid==='string').map(d=>d.uuid.toLowerCase())));
     const heavyCandidates=addons.uncertain||unknownActive?[]:active.filter(p=>p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&!p.dependencies.length&&!deps.has(p.id)&&packs.filter(q=>q.id===p.id).length===1&&p.textureStats.maxTexture?.rgbaBytes>=16*1048576).map(p=>p.id);
-    return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','LevelDB verificado por CRC e assinatura; não há análise interna dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
+    return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,unverifiedFooters:stats.unverifiedFooters,databaseLogs:stats.databaseLogs,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','Entradas ZIP passam por CRC; o diagnóstico LevelDB conta logs e confere assinaturas e limites do rodapé.','Distância de renderização e modo gráfico são configurados no jogo.']};
   }
   function tuneSimulation(files,profile,report,warnings){
     const cap=profile==='performance'?4:profile==='balanced'?6:null;
@@ -222,9 +256,9 @@ const Bridge = (() => {
     warnings.push('Simulação reduzida de '+before+' para '+cap+' chunks na nova cópia. Pode alterar alcance de fazendas e entidades.');
   }
   async function scanWorld(world,root,wm,onProgress,options={},keepFiles=false) {
-    const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();const stats={packs:new Map(),databaseBytes:0,databaseTables:0};
+    const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();const stats={packs:new Map(),databaseBytes:0,databaseTables:0,unverifiedFooters:0,databaseLogs:0};
     onProgress('Verificando os dados do mundo…');
-    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}if(enc.encode(rel).length>180||rel.split('/').length>32)fail('Caminho do mundo acima do limite do PS4: '+rel);const data=await entry.read();checked++;expanded+=data.length;names.add(rel);if(rel.startsWith('db/'))stats.databaseBytes+=data.length;const folder=/^resource_packs\/[^/]+\//.exec(rel)?.[0]?.slice(0,-1);if(folder&&/\.png$/i.test(rel)&&!rel.endsWith('/pack_icon.png')){const tex=textureHeader(data);if(tex){let q=stats.packs.get(folder);if(!q){q={count:0,rgbaBytes:0,maxTexture:null,large:[]};stats.packs.set(folder,q);}q.count++;q.rgbaBytes+=tex.rgbaBytes;const item={path:rel,...tex};if(!q.maxTexture||tex.rgbaBytes>q.maxTexture.rgbaBytes)q.maxTexture=item;if(tex.rgbaBytes>=4*1048576){q.large.push(item);q.large.sort((a,b)=>b.rgbaBytes-a.rgbaBytes);if(q.large.length>10)q.large.pop();}}}if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}if(keepFiles||rel==='db/CURRENT'||rel==='world_behavior_packs.json'||rel==='world_resource_packs.json')files.set(rel,data);if(checked%64===0)onProgress('Verificando '+checked+' arquivos…');}
+    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}if(enc.encode(rel).length>180||rel.split('/').length>32)fail('Caminho do mundo acima do limite do PS4: '+rel);const data=await entry.read();checked++;expanded+=data.length;names.add(rel);if(rel.startsWith('db/'))stats.databaseBytes+=data.length;if(/^db\/\d+\.log$/.test(rel))stats.databaseLogs++;const folder=/^resource_packs\/[^/]+\//.exec(rel)?.[0]?.slice(0,-1);if(folder&&/\.png$/i.test(rel)&&!rel.endsWith('/pack_icon.png')){const tex=textureHeader(data);if(tex){let q=stats.packs.get(folder);if(!q){q={count:0,rgbaBytes:0,maxTexture:null,large:[]};stats.packs.set(folder,q);}q.count++;q.rgbaBytes+=tex.rgbaBytes;const item={path:rel,...tex};if(!q.maxTexture||tex.rgbaBytes>q.maxTexture.rgbaBytes)q.maxTexture=item;if(tex.rgbaBytes>=4*1048576){q.large.push(item);q.large.sort((a,b)=>b.rgbaBytes-a.rgbaBytes);if(q.large.length>10)q.large.pop();}}}if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);if(!tableFooterReadable(data))stats.unverifiedFooters++;}if(keepFiles||rel==='db/CURRENT'||rel==='world_behavior_packs.json'||rel==='world_resource_packs.json')files.set(rel,data);if(checked%64===0)onProgress('Verificando '+checked+' arquivos…');}
     const current=files.get('db/CURRENT');if(!current)fail('O mundo não contém db/CURRENT.');const manifest=dec.decode(current).trim();if(!/^MANIFEST-\d+$/.test(manifest)||!names.has('db/'+manifest))fail('O manifesto do banco de dados está ausente.');
     if(!tables)warnings.push('Mundo sem tabelas .ldb/.sst: os dados podem estar apenas no log. A estrutura interna do banco não foi validada.');
     for(const n of ['world_behavior_packs.json','world_resource_packs.json'])if(files.has(n)){let packs;try{packs=JSON.parse(dec.decode(files.get(n)));}catch{fail(n+' está danificado.');}if(!Array.isArray(packs))fail(n+' precisa conter uma lista.');if(packs.length)warnings.push('O mundo referencia complementos/texturas. Arquivos externos ou protegidos podem faltar no PS4.');}
@@ -278,32 +312,152 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  async function renameWorld(input, name, onProgress=()=>{}) {
-    const title = name.trim();
+  const editorFields = {
+    Difficulty: [3, 0, 3], GameType: [3, 0, 2],
+    SpawnX: [3, -29999984, 29999984], SpawnY: [3, -64, 319], SpawnZ: [3, -29999984, 29999984],
+    dodaylightcycle: [1, 0, 1], keepinventory: [1, 0, 1]
+  };
+
+  function editLevel(raw, parsed, edits) {
+    const copy = new Uint8Array(raw);
+    const changes = {};
+    if(parsed.meta.IsHardcore && (Object.hasOwn(edits,'GameType') || Object.hasOwn(edits,'Difficulty'))) {
+      fail('Modo e dificuldade foram mantidos para o mundo Hardcore.');
+    }
+    for (const [key, value] of Object.entries(edits)) {
+      const spec = Object.hasOwn(editorFields, key) ? editorFields[key] : null;
+      if (!spec || !Number.isInteger(value) || value < spec[1] || value > spec[2]) {
+        fail('Valor fora da faixa permitida para ' + key + '.');
+      }
+      const tag = parsed.offsets[key];
+      if (tag?.type !== spec[0]) fail('Campo NBT ausente, duplicado ou de tipo inesperado: ' + key);
+      if (spec[0] === 1) view(copy).setInt8(tag.offset, value);
+      else view(copy).setInt32(tag.offset, value, true);
+      changes[key] = {before:parsed.meta[key], after:value};
+    }
+    return {copy, changes};
+  }
+
+  function renameLevel(raw, parsed, title) {
     const encoded = enc.encode(title);
     if (!encoded.length || encoded.length > 128 || /[\u0000-\u001f\u007f]/.test(title) || dec.decode(encoded) !== title) {
       fail('Use um nome de 1 a 128 bytes UTF-8, sem caracteres de controle.');
     }
-    const world = openZip(input);
-    const root = worldRoot(world);
-    const raw = await world.entries.get(root + 'level.dat').read();
-    const parsed = levelMeta(raw);
     const tag = parsed.offsets.LevelName;
     if (tag?.type !== 8) fail('O nome do mundo não é uma string NBT única.');
-    const {files} = await scanWorld(world, root, parsed, onProgress, {}, true);
     const oldEnd = tag.offset + 2 + view(raw).getUint16(tag.offset, true);
-    const copy = new Uint8Array(raw.length + encoded.length - (oldEnd - tag.offset - 2));
+    const copy = new Uint8Array(raw.length - oldEnd + tag.offset + 2 + encoded.length);
     copy.set(raw.subarray(0, tag.offset));
     view(copy).setUint16(tag.offset, encoded.length, true);
     copy.set(encoded, tag.offset + 2);
     copy.set(raw.subarray(oldEnd), tag.offset + 2 + encoded.length);
     view(copy).setUint32(4, copy.length - 8, true);
-    if (levelMeta(copy).meta.LevelName !== title) fail('Falha ao conferir o nome da cópia.');
-    files.set('level.dat', copy);
-    files.set('levelname.txt', encoded);
+    return {copy, encoded};
+  }
+
+  async function updateWorldPacks(files, options) {
+    const existing = {entries:new Map([...files].map(([path, bytes]) => [path,{size:bytes.length,read:async()=>bytes}]))};
+    const base = await auditPacks(existing, '');
+    if (base.uncertain || base.issues.some(issue=>issue.includes('Referência inválida'))) fail('Referências do mundo precisam ser diagnosticadas antes da edição.');
+    const disable = new Set(options.disable || []);
+    const activate = new Set(options.activate || []);
+    const refs = {resource:base.refs.resource, behavior:base.refs.behavior};
+    for (const id of disable) {
+      if (!base.active.some(ref=>ref.id===id)) fail('UUID ativo não encontrado: ' + id);
+    }
+    for (const kind of Object.keys(refs)) refs[kind] = refs[kind].filter(ref=>!disable.has(ref.pack_id.toLowerCase()));
+    for (const id of activate) {
+      const packs=base.packs.filter(pack=>pack.id===id);
+      if (disable.has(id) || packs.length!==1 || base.active.some(pack=>pack.id===id)) fail('Pacote inativo único não encontrado: ' + id);
+      const [pack]=packs;
+      refs[pack.kind].push({pack_id:id,version:pack.version});
+    }
+    if (options.addon) {
+      const {virtual, issues, expanded} = await indexAddon(options.addon.bytes, options.addon.name);
+      const existingBytes=[...files.values()].reduce((sum, bytes)=>sum+bytes.length,0);
+      if(expanded+existingBytes>LIMIT || virtual.entries.size+files.size>12000) fail('A combinação de mapa e complemento excede os limites de preparação.');
+      const incoming = await auditPacks(virtual, '');
+      if (issues.length || !incoming.packs.length || incoming.issues.some(issue=>!issue.includes(': dependência ausente '))) {
+        fail(issues.concat(incoming.issues).join(' ') || 'Nenhum pacote válido para aplicar.');
+      }
+      const ids = new Set(base.packs.map(pack=>pack.id).concat(base.active.map(pack=>pack.id)));
+      for (const pack of incoming.packs) {
+        if (ids.has(pack.id)) fail('UUID em conflito: ' + pack.id);
+        ids.add(pack.id);
+        refs[pack.kind].push({pack_id:pack.id,version:pack.version});
+        for (const [path, entry] of virtual.entries) {
+          if (!path.startsWith(pack.folder + '/')) continue;
+          const dest = pack.kind + '_packs/bx-' + pack.id + path.slice(pack.folder.length);
+          if (files.has(dest) || enc.encode(dest).length > 180 || dest.split('/').length > 32) fail('Caminho do complemento incompatível: ' + dest);
+          files.set(dest, await entry.read());
+        }
+      }
+    }
+    for (const kind of Object.keys(refs)) {
+      const path = 'world_' + kind + '_packs.json';
+      if (refs[kind].length || files.has(path)) files.set(path,enc.encode(JSON.stringify(refs[kind],null,2)));
+    }
+    const entries = new Map([...files].map(([path, bytes])=>[path,{size:bytes.length,read:async()=>bytes}]));
+    const result = await auditPacks({entries},'');
+    for (const ref of result.active) {
+      const packs = result.packs.filter(p=>p.id===ref.id && p.kind===ref.kind && String(p.version)===String(ref.version));
+      if (packs.length!==1 || !packs[0].modulesValid) fail('Pacote ativo incompatível ou ausente: ' + ref.id);
+      for (const dep of packs[0].dependencies) {
+        if (dep?.module_name || !dep?.uuid || !Array.isArray(dep.version) ||
+            !result.active.some(p=>p.id===String(dep.uuid).toLowerCase() && String(p.version)===String(dep.version))) {
+          fail('Dependência ativa não confirmada para ' + packs[0].name + '.');
+        }
+      }
+    }
+    return result.active;
+  }
+
+  async function prepareWorldCopy(input, options={}, onProgress=()=>{}) {
+    const world = openZip(input);
+    let root;
+    if (options.repair) {
+      const candidates = [...world.entries.keys()].filter(path=>!ignored(path) && /(^|\/)level\.dat_old$/.test(path));
+      const paths = [...world.entries.keys()];
+      if (candidates.length!==1) fail('A recuperação exige um único level.dat_old.');
+      root = candidates[0].slice(0,-'level.dat_old'.length);
+      if (paths.some(path=>/(^|\/)level\.dat$/.test(path) && path!==root+'level.dat') ||
+          !paths.some(path=>path.startsWith(root+'db/')&&!path.endsWith('/'))) fail('Pasta do mundo ambígua ou sem banco.');
+      const primary = world.entries.get(root+'level.dat');
+      let readable = false;
+      if (primary) {
+        try { levelMeta(await primary.read()); readable = true; } catch {}
+      }
+      if (readable) fail('O level.dat atual pôde ser lido. A recuperação requer que esteja ausente ou ilegível.');
+      world.entries.set(root+'level.dat',world.entries.get(candidates[0]));
+    } else {
+      root = worldRoot(world);
+    }
+    const raw = await world.entries.get(root+'level.dat').read();
+    const parsed = levelMeta(raw);
+    version(parsed.meta);
+    const {files} = await scanWorld(world, root, parsed, onProgress, {}, true);
+    const {copy, changes} = editLevel(raw, parsed, options.edits || {});
+    let level = copy;
+    if (options.name !== undefined) {
+      const title = options.name.trim();
+      const renamed = renameLevel(copy, parsed, title);
+      level = renamed.copy;
+      files.set('levelname.txt',renamed.encoded);
+      changes.LevelName = {before:parsed.meta.LevelName, after:title};
+    }
+    const verified = levelMeta(level).meta;
+    for (const [field, entry] of Object.entries(changes)) {
+      if (verified[field] !== entry.after) fail('Falha ao conferir edição de ' + field + '.');
+    }
+    files.set('level.dat',level);
+    const activePacks = options.addon || options.disable?.length || options.activate?.length ? await updateWorldPacks(files, options) : null;
     const output = zipStore(files, true);
     if (output.size > FILE_LIMIT) fail('A cópia sem compressão ultrapassa 256 MiB.');
-    return output;
+    return {output, changes, activePacks, recovered:!!options.repair};
   }
-  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectAddon,inspectMap,inspect,packageSave,exportWorld,renameWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+
+  async function renameWorld(input, name, onProgress=()=>{}) {
+    return (await prepareWorldCopy(input,{name},onProgress)).output;
+  }
+  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectAddon,inspectMap,inspect,packageSave,exportWorld,renameWorld,prepareWorldCopy,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();

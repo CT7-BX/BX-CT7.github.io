@@ -1,8 +1,9 @@
-# BX World Bridge 0.7.0 experimental
+# BX World Bridge 0.8.0 experimental
 
-- Diagnóstico local de manifestos v2 de .mcpack e de pacotes dentro de .mcaddon, com avisos sobre dependências e UUIDs repetidos.
-- Editor de nome para uma cópia .mcworld. O banco de dados e os complementos são preservados.
-- Diagnóstico de mapa mostra as maiores texturas PNG ativas e a quantidade de tabelas do banco.
-- Link para os pacotes e hashes publicados no GitHub.
+- Edição de nome, dificuldade, modo de jogo, ponto de nascimento e regras selecionadas em uma cópia, com prévia.
+- Aplicação de .mcpack e .mcaddon v2 com checagem de dependências. Ativação e desativação por UUID.
+- Recuperação de metadados via level.dat_old e diagnóstico de arquivos de texturas, partículas, animações e controladores.
+- Envio em blocos com retomada na mesma aba, leitura de backups em blocos, backup opcional da referência e duplicação.
+- Consulta de versões publicadas no GitHub.
 
-O fluxo de importação e restauração permanece disponível. Os testes automatizados usam dados sintéticos. Esta versão ainda precisa de validação no PS4 físico.
+A recuperação não repara o banco de chunks. O desempenho e o carregamento dos mundos e complementos precisam de validação no PS4 físico.

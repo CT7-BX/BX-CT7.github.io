@@ -70,6 +70,51 @@ async function runBridgeTests(api, fs, folder) {
   const duplicate=api.zipStore(new Map([['a.mcpack',rp],['b.mcpack',rp]]));
   check((await api.inspectAddon(duplicate,'test.mcaddon')).issues.some(x=>x.includes('UUID repetido')),'Duplicate pack IDs are diagnosed');
   await rejects(()=>api.inspectAddon(rp,'test.mcaddon'),'arquivos .mcpack');
+  const sourceFiles=new Map();
+  for(const [path,entry] of original.entries)sourceFiles.set(path,await entry.read());
+  const restoredLevel=sourceFiles.get('level.dat');
+  const fields=[['Difficulty',3,1],['GameType',3,0],['SpawnX',3,20],['dodaylightcycle',1,1]];
+  const add=new Map(fields.map(([key,type,value])=>{
+    const bytes=new TextEncoder().encode(key), tag=new Uint8Array(3+bytes.length+(type===3?4:1)), data=new DataView(tag.buffer);
+    tag[0]=type;data.setUint16(1,bytes.length,true);tag.set(bytes,3);
+    if(type===3)data.setInt32(3+bytes.length,value,true);else data.setInt8(3+bytes.length,value);
+    return [key,tag];
+  }));
+  const editableLevel=new Uint8Array(restoredLevel.length+[...add.values()].reduce((sum,tag)=>sum+tag.length,0));
+  editableLevel.set(restoredLevel.subarray(0,-1));
+  let tagAt=restoredLevel.length-1;
+  for(const tag of add.values()){editableLevel.set(tag,tagAt);tagAt+=tag.length;}
+  new DataView(editableLevel.buffer).setUint32(4,editableLevel.length-8,true);
+  sourceFiles.set('level.dat',editableLevel);
+  // Remove this fixture's external pack references to test adding a resolved bundle.
+  sourceFiles.delete('world_resource_packs.json');
+  sourceFiles.delete('world_behavior_packs.json');
+  for(const path of sourceFiles.keys())if(/^(behavior|resource)_packs\//.test(path))sourceFiles.delete(path);
+  const editSource=api.zipStore(sourceFiles);
+  const editedWorld=await api.prepareWorldCopy(editSource,{
+    name:'Outro nome',edits:{Difficulty:3,GameType:1,SpawnX:-90,dodaylightcycle:0},
+    addon:{name:'set.mcaddon',bytes:bundle}
+  });
+  check(editedWorld.changes.Difficulty.before===1&&editedWorld.changes.SpawnX.after===-90,'Editing exposes previous and new values');
+  const editedBytes=await editedWorld.output.arrayBuffer(),newArchive=api.openZip(editedBytes);
+  const newMeta=api.levelMeta(await newArchive.entries.get('level.dat').read()).meta;
+  check(newMeta.GameType===1&&newMeta.dodaylightcycle===0&&newMeta.LevelName==='Outro nome','String, byte and integer NBT edits verify together');
+  check(editedWorld.activePacks.length===2&&newArchive.entries.has('resource_packs/bx-'+resourceId+'/manifest.json'),'Bundled packs are embedded and activated');
+  await rejects(()=>api.prepareWorldCopy(editedBytes,{disable:[resourceId]}),'Dependência ativa');
+  const deactivated=await api.prepareWorldCopy(editedBytes,{disable:[behaviorId,resourceId]});
+  check(deactivated.activePacks.length===0,'Disabling the whole dependency group preserves a consistent world');
+  const inactiveBytes=await deactivated.output.arrayBuffer();
+  check(api.openZip(inactiveBytes).entries.has('behavior_packs/bx-'+behaviorId+'/manifest.json'),'Disabling retains the pack files');
+  check((await api.prepareWorldCopy(inactiveBytes,{activate:[behaviorId,resourceId]})).activePacks.length===2,'Reactivation resolves embedded dependencies');
+  await rejects(()=>api.prepareWorldCopy(editSource,{edits:{SpawnY:300}}),'Campo NBT ausente');
+  await rejects(()=>api.prepareWorldCopy(editSource,{edits:{Difficulty:4}}),'faixa permitida');
+  sourceFiles.set('level.dat_old',editableLevel);
+  await rejects(()=>api.prepareWorldCopy(api.zipStore(sourceFiles),{repair:true}),'pôde ser lido');
+  sourceFiles.set('level.dat',new Uint8Array([1,2,3]));
+  const repaired=await api.prepareWorldCopy(api.zipStore(sourceFiles),{repair:true});
+  const repairedArchive=api.openZip(await repaired.output.arrayBuffer());
+  check(repaired.recovered&&Buffer.from(await repairedArchive.entries.get('level.dat').read()).equals(Buffer.from(editableLevel)),'Recovery uses the validated old metadata');
+  check(Buffer.from(await repairedArchive.entries.get('db/000002.ldb').read()).equals(Buffer.from(sourceFiles.get('db/000002.ldb'))),'Recovery preserves the LevelDB file byte-for-byte');
   await rejects(async()=>api.inspectMap(await read('bad-crc.mcworld')),'integridade');
   await rejects(async()=>api.inspectMap(await read('missing-manifest.mcworld')),'manifesto');
   await rejects(async()=>api.inspectMap(await read('two-worlds.mcworld')),'único mundo');

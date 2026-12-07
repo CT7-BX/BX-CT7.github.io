@@ -1,5 +1,5 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.0",
   "performance": "PNG header estimates and optional profiles",
   "addons": "Manifest v2 diagnostics from standalone and bundled packs",
   "editor": "World name only, exported as a separate .mcworld",

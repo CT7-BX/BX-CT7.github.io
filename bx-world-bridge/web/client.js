@@ -10,6 +10,7 @@ class BXClient {
     this.progress=options.onProgress||(()=>{});
     this.pollDelay=options.pollDelay===undefined?1000:options.pollDelay;
     this.maxPolls=options.maxPolls||1200;
+    this.chunkBytes=0;
   }
   route(path){return '/api/'+this.token+'/'+path;}
   id(){
@@ -36,7 +37,10 @@ class BXClient {
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
     const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));
-    return {result,body:Bridge.zipStore(result.files,true)};
+    const files=this.chunkBytes
+      ?new Map([...result.files].filter(([path])=>!path.startsWith('sce_sys/')))
+      :result.files;
+    return {result,body:Bridge.zipStore(files,true)};
   }
   terminal(record){return ['complete','error','interrupted'].includes(record?.status);}
   checked(record) {
@@ -72,13 +76,71 @@ class BXClient {
       xhr.send(bytes);
     });
   }
+  async stageChunks(model,id,bytes) {
+    const total=bytes.size;
+    if(!total||!Number.isSafeInteger(this.chunkBytes)||this.chunkBytes<1||this.chunkBytes>1048576){
+      throw new Error('Limites de envio em blocos inválidos.');
+    }
+    const route='chunk/'+encodeURIComponent(model)+'/'+id+'/'+total+'/';
+    const checked=(data,min,max)=>{
+      if(!Number.isSafeInteger(data.offset)||data.offset<min||data.offset>max)throw new Error('Posição do envio inválida.');
+      return data.offset;
+    };
+    let offset=checked(await this.request(route+'0'),0,total), failures=0;
+    const started=Date.now(), initial=offset;
+    while(offset<total){
+      const next=Math.min(offset+this.chunkBytes,total);
+      try{
+        const result=await this.request(route+offset,{method:'POST',body:bytes.slice(offset,next)});
+        offset=checked(result,next,next);failures=0;
+      }catch(error){
+        if(++failures>=3)throw error;
+        await this.delay(this.pollDelay);
+        try{
+          const confirmed=checked(await this.request(route+'0'),offset,next);
+          if(confirmed!==offset&&confirmed!==next)throw new Error('Bloco confirmado parcialmente.');
+          offset=confirmed;
+        }catch{}
+      }
+      const percent=Math.round(100*offset/total);
+      const speed=(offset-initial)/1048576/Math.max(0.1,(Date.now()-started)/1000);
+      this.progress({status:'receiving',progress:Math.round(percent*0.3),message:'Envio confirmado: '+percent+'% · '+speed.toFixed(1)+' MiB/s'});
+    }
+  }
+  async readBackup(id) {
+    if(!/^[a-f0-9]{32}$/.test(id))throw new Error('Backup inválido.');
+    if(!this.chunkBytes)return await this.request('backupfile/'+id,{timeout:180000});
+    const {bytes}=await this.request('backup-size/'+id);
+    if(!Number.isSafeInteger(bytes)||bytes<1||bytes>Bridge.limits.input)throw new Error('Tamanho do backup fora do limite.');
+    const output=new Uint8Array(bytes);
+    const started=Date.now();
+    for(let at=0;at<bytes;at+=this.chunkBytes){
+      for(let tries=0;;tries++){
+        try{
+          const data=await this.request('backup-part/'+id+'/'+at);
+          if(!(data instanceof Uint8Array)||data.length!==Math.min(this.chunkBytes,bytes-at)){
+            throw new Error('Bloco do backup incompleto.');
+          }
+          output.set(data,at);break;
+        }catch(error){
+          if(tries>=2)throw error;
+          await this.delay(this.pollDelay);
+        }
+      }
+      const read=Math.min(at+this.chunkBytes,bytes);
+      const percent=Math.round(100*read/bytes);
+      const speed=read/1048576/Math.max(0.1,(Date.now()-started)/1000);
+      this.progress({status:'receiving',progress:percent,message:'Lendo backup: '+percent+'% · '+speed.toFixed(1)+' MiB/s'});
+    }
+    return output;
+  }
   async install(model,id,bytes,options={}) {
     const previous=await this.request('job/'+id);
     if(previous.found){
       if(this.terminal(previous))return this.checked(previous);
       return await this.resume(id);
     }
-    if(options.recoverOnly){
+    if(options.recoverOnly&&!this.chunkBytes){
       const error=new Error('O envio anterior continua sem registro. Confira os mundos antes de iniciar outro envio.');
       error.jobId=id;error.uncertain=true;throw error;
     }
@@ -89,7 +151,17 @@ class BXClient {
     },Math.max(50,this.pollDelay));
     try {
       let record;
-      try{record=await this.send(model,id,bytes);}catch(e){
+      if(this.chunkBytes){
+        try{await this.stageChunks(model,id,bytes);}catch(error){
+          error.uncertain=true;error.jobId=id;throw error;
+        }
+      }
+      try{
+        record=this.chunkBytes
+          ?await this.request('commit/'+encodeURIComponent(model)+'/'+id,{method:'POST',body:new Uint8Array(0),timeout:1200000})
+          :await this.send(model,id,bytes);
+      }catch(e){
+        if(this.chunkBytes)e.uncertain=true;
         if(!e.uncertain)throw e;
         this.progress({status:'checking',message:e.message});return await this.resume(id);
       }
