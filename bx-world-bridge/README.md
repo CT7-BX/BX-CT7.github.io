@@ -132,3 +132,7 @@ Bounded read-only SST parser with CRC32C and compression IDs 0/2/4, candidate pl
 ## 3.0.0 Classic — Ultimate Studio (experimental)
 
 Strict CURRENT/MANIFEST and WAL reconciliation for supported classic LevelDB formats; bounded active-table scan, experimental local-player writeback in a new MCWORLD via a single existing active WAL, full re-read before output. Refuses unknown comparator/extensions, missing tables, invalid CRC, unsupported compression, inconsistent sequence, multiple logs and oversized scans. The original is never mutated. Existing item counts, enchantment levels, XP and position only. Coverage map center and radius, light/dark mode. Physical PS4 compatibility and Minecraft recovery are untested. Terrain rendering, general item insertion/removal, construction transfer, arbitrary LevelDB repair, adaptive blocks, streaming GB maps, addon editing and automatic PKG updates remain pending.
+
+## 3.1.0 Classic — Inventory & Stability
+
+Experimental preview and structural operations on recognized Inventory/EnderChestInventory lists: remove, move/swap, clone simple vanilla items into an absent slot. Existing integer tag.Damage field editing, including zero for repair. Duplicate/invalid slots and unknown item layouts rejected; advanced items are not cloned. The original is retained, and 3.0.0 strict WAL writeback/re-read still applies. Tests use synthetic NBT; no physical PS4 validation. References: https://minecraft.wiki/w/Bedrock_Edition_level_format/Item_format and https://wiki.bedrock.dev/nbt/nbt-in-depth .

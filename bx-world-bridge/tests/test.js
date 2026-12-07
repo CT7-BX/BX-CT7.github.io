@@ -161,6 +161,20 @@ async function runBridgeTests(api, fs, folder) {
   const corrupt=Buffer.from(tab);corrupt[5]^=1;const wrong=[];try{for await(const v of api.tableRecords(new Uint8Array(corrupt),{bytes:1048576,blocks:10}))wrong.push(v);}catch(e){check(e.message.includes('CRC32C'),'Corrupt block refused');}
   check(wrong.length===0,'Corrupt table did not return player');
   {
+    const tagByte=(name,n)=>Buffer.concat([Buffer.from([1]),str(name),Buffer.from([n])]);
+    const tagString=(name,v)=>Buffer.concat([Buffer.from([8]),str(name),str(v)]);
+    const item=(slot,name)=>Buffer.concat([tagByte('Slot',slot),tagByte('Count',1),tagString('Name',name),Buffer.from([0])]);
+    const inv=Buffer.concat([Buffer.from([10,0,0,9]),str('Inventory'),Buffer.from([10]),le(2),item(0,'minecraft:stone'),item(1,'minecraft:dirt'),Buffer.from([0])]);
+    const src=new Uint8Array(inv);
+    const move=api.playerSummary(api.editPlayerRecord(src,{item:{list:'Inventory',index:0,action:'move',destination:1}}));
+    check(move.items.Inventory[0].slot===1&&move.items.Inventory[1].slot===0,'Inventory slot exchange');
+    const clone=api.playerSummary(api.editPlayerRecord(src,{item:{list:'Inventory',index:0,action:'clone',destination:3}}));
+    check(clone.items.Inventory.length===3&&clone.items.Inventory[2].slot===3&&clone.items.Inventory[2].name==='minecraft:stone','Clone simple item into free slot');
+    const remove=api.playerSummary(api.editPlayerRecord(src,{item:{list:'Inventory',index:1,action:'remove'}}));
+    check(remove.items.Inventory.length===1&&api.playerSummary(src).items.Inventory.length===2,'Remove only in copy');
+    await rejects(()=>api.editPlayerRecord(src,{item:{list:'Inventory',index:0,action:'clone',destination:1}}),'slot ausente');
+  }
+  {
   const dbMap=new Map(f);for(const key of [...dbMap.keys()])if(key.startsWith('db/'))dbMap.delete(key);
   const manifest=Buffer.concat([vv(1),vv(26),Buffer.from('leveldb.BytewiseComparator'),vv(2),vv(10),vv(3),vv(100),vv(4),vv(1),vv(7),vv(0),vv(9),vv(tab.length),vv(ik.length),ik,vv(ik.length),ik]);
   dbMap.set('db/CURRENT',enc.encode('MANIFEST-000001\n'));dbMap.set('db/MANIFEST-000001',api.appendJournal(new Uint8Array(0),new Uint8Array(manifest)));dbMap.set('db/000009.ldb',new Uint8Array(tab));

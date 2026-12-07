@@ -1,3 +1,12 @@
+# BX World Bridge 3.1.0 Classic — Inventory & Stability (experimental)
+
+- Preview player edits without modifying the map.
+- Move/swap recognized slots, remove items and clone simple vanilla items into absent slots in Inventory and EnderChestInventory.
+- Edit existing integer tag.Damage fields; reject ambiguous layouts.
+- Preserve original and re-read the edited copy before output.
+
+PS4 physical validation pending; no full item catalog, terrain editor or general LevelDB repair.
+
 # BX World Bridge 3.0.0 Classic — Ultimate Studio (experimental)
 
 - Reconcile supported MANIFEST and WAL records.

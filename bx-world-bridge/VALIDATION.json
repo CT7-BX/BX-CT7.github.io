@@ -1,21 +1,14 @@
 {
-  "version": "3.0.0",
-  "base": "2.1.0-classic",
+  "version": "3.1.0",
+  "base": "3.0.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
-  "implemented": [
-    "bounded MANIFEST/WAL reconciliation",
-    "single-active-WAL experimental local player writeback",
-    "chunk coverage center/radius",
-    "light/dark theme"
-  ],
-  "pending": [
-    "full NBT item insertion",
-    "terrain rendering",
-    "construction transfer",
-    "large streaming maps",
-    "general repair",
-    "automatic updates"
+  "scope": [
+    "preview edits",
+    "move/swap recognized slots",
+    "remove item",
+    "clone plain item",
+    "edit existing damage field"
   ],
   "limits": {
     "inputMiB": 320,

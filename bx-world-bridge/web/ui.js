@@ -6,7 +6,7 @@ let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
 let addonLibrary=[],levelScan=null,levelSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'3.0.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'3.1.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -37,7 +37,8 @@ function pairControls(){
   $('level-scan').disabled=busy||$('world').files.length!==1;
   $('player-record').disabled=busy||!levelScan?.players.length;
   $('export-record').disabled=busy||!levelScan?.players.length;
-  $('apply-record').disabled=busy||!levelScan?.reconciled||!levelScan?.players.some(p=>p.id==='~local_player');
+  $('apply-record').disabled=busy||!levelScan?.reconciled||levelScan?.players[Number($('player-record').value)]?.id!=='~local_player';
+  $('preview-record').disabled=busy||!levelScan?.players.length;
   $('dimension-view').disabled=busy||!levelScan?.chunks.length;
   $('network-check').disabled=busy||!client;
   $('hash-map').disabled=busy||$('world').files.length!==1;
@@ -97,7 +98,7 @@ function showDimension(){
   $('chunk-grid').textContent=grid.grid;
   $('dimension-summary').textContent=grid.count+' chunks observados nesta dimensão'+(grid.center?' · centro '+grid.center.join(', '):'')+'. # = presente, . = não observado. Não representa o terreno.';
 }
-$('player-record').addEventListener('change',showPlayer);
+$('player-record').addEventListener('change',()=>{showPlayer();controls();});
 $('dimension-view').addEventListener('change',showDimension);
 $('map-refresh').addEventListener('click',showDimension);
 $('world').addEventListener('change',()=>{levelScan=null;levelSource=null;$('player-preview').textContent='';$('entity-preview').textContent='';$('chunk-grid').textContent='';$('record-download').hidden=true;$('edited-world-download').hidden=true;$('level-summary').textContent='Selecione um mundo e execute a leitura.';controls();});
@@ -112,7 +113,7 @@ $('level-scan').addEventListener('click',async()=>{
     showPlayer();showDimension();status('Leitura concluída; consulte o Advanced World Editor. Nenhum save foi alterado.');
   }catch(e){recordError(e);}finally{controls(false);}
 });
-async function prepareRecord(apply){
+async function prepareRecord(apply,preview=false){
   if(busy||!levelScan||$('world').files[0]!==levelSource)return;
   controls(true);$('edited-world-download').hidden=true;
   try{const rec=levelScan.players[Number($('player-record').value)];if(!rec)throw Error('Selecione um registro.');
@@ -120,14 +121,16 @@ async function prepareRecord(apply){
     const level=num('level'),progress=num('progress'),position=['x','y','z'].map(num);
     if(level!==undefined)edits.level=level;if(progress!==undefined)edits.progress=progress;
     if(position.some(v=>v!==undefined)){if(position.some(v=>v===undefined))throw Error('Preencha X, Y e Z.');edits.position=position;}
-    const index=num('index'),count=num('count'),ei=num('ench-index'),el=num('ench-level');
-    if([index,count,ei,el].some(v=>v!==undefined)){if(index===undefined)throw Error('Informe o índice do item mostrado no registro.');edits.item={list:$('nbt-list').value,index};if(count!==undefined)edits.item.count=count;if(ei!==undefined||el!==undefined){if(ei===undefined||el===undefined)throw Error('Informe índice e nível do encantamento.');edits.item.enchantment={index:ei,level:el};}}
+    const index=num('index'),count=num('count'),ei=num('ench-index'),el=num('ench-level'),damage=num('damage'),destination=num('destination'),action=$('nbt-action').value||'edit';
+    if(action!=='edit'||[index,count,ei,el,damage,destination].some(v=>v!==undefined)){if(index===undefined)throw Error('Informe o índice do item mostrado no registro.');edits.item={list:$('nbt-list').value,index,action};if(damage!==undefined)edits.item.damage=damage;if(destination!==undefined)edits.item.destination=destination;if(count!==undefined)edits.item.count=count;if(ei!==undefined||el!==undefined){if(ei===undefined||el===undefined)throw Error('Informe índice e nível do encantamento.');edits.item.enchantment={index:ei,level:el};}}
+    if(preview){const raw=Bridge.editPlayerRecord(rec.raw,edits);$('player-preview').textContent=JSON.stringify(Bridge.playerSummary(raw),null,2);status('Prévia local; nenhuma alteração no mapa.');return;}
     if(apply){if(!levelScan.reconciled||rec.id!=='~local_player')throw Error('Selecione o jogador local em uma leitura reconciliada.');const copy=await Bridge.writePlayerCopy(await levelSource.arrayBuffer(),rec.id,rec.sequence,edits,message=>status(message));fileLink('edited-world-download',copy.bytes,'BX-mundo-editado.mcworld','application/zip');$('player-preview').textContent=JSON.stringify(copy.summary,null,2);status('Cópia editada e relida. Baixe e importe como novo mundo para testar no PS4. Original intacto.');return;}
     const raw=Bridge.editPlayerRecord(rec.raw,edits);fileLink('record-download',raw,'BX-player-copia.nbt','application/octet-stream');
     $('player-preview').textContent=JSON.stringify(Bridge.playerSummary(raw),null,2);status('Cópia NBT exportada. Não é um .mcworld e não foi gravada no LevelDB.');
   }catch(e){recordError(e);}finally{controls(false);}
 }
 $('export-record').addEventListener('click',()=>prepareRecord(false));
+$('preview-record').addEventListener('click',()=>prepareRecord(false,true));
 $('apply-record').addEventListener('click',()=>prepareRecord(true));
 $('advanced-audit').addEventListener('click',async()=>{
   if(busy||$('world').files.length!==1)return;controls(true);
@@ -219,7 +222,7 @@ $('updates-check').addEventListener('click',async()=>{
     const controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
     const response=await fetch('https://api.github.com/repos/CT7-BX/BX-CT7.github.io/releases?per_page=100',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
     if(!response.ok)throw Error('GitHub indisponível: '+response.status);
-    const list=await response.json(),current=[3,0,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+    const list=await response.json(),current=[3,1,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
     if(!Array.isArray(list))throw Error('Resposta inválida.');
     const releases=list.flatMap(r=>{const m=/^bx-world-bridge-v(\d+)\.(\d+)\.(\d+)-experimental$/.exec(r?.tag_name||'');if(!m||r.draft||!/classic/i.test(r.name||'')||!r.assets?.some(a=>a.state==='uploaded'&&a.name==='BX-World-Bridge-'+m.slice(1).join('.')+'.pkg'))return [];return [m.slice(1).map(Number)];}).sort((a,b)=>compare(b,a));
     $('updates-result').textContent=!releases.length?'Nenhuma release Classic verificável na resposta.':compare(releases[0],current)>0?'Nova versão Classic '+releases[0].join('.')+' disponível. Abra o histórico de releases para baixar.':'Nenhuma versão Classic mais nova encontrada.';
@@ -266,7 +269,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='3.0.0')throw new Error('Instale o PKG BX World Bridge 3.0.0 no PS4 para usar esta página.');
+    if(info.version!=='3.1.0')throw new Error('Instale o PKG BX World Bridge 3.1.0 no PS4 para usar esta página.');
     report.console=info;
     $('transfer-mode').disabled=!info.chunkBytes;
     $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';
