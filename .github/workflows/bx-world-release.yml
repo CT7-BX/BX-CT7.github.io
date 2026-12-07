@@ -1,0 +1,45 @@
+name: Publish BX World Bridge experimental PKG
+on:
+  push:
+    branches: [work/bx-world-bridge]
+    paths: ['.github/workflows/bx-world-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify successful native build and download its exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run view 47739282797 --json conclusion,headSha > /tmp/bx-build.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open('/tmp/bx-build.json'))
+          assert d['conclusion']=='success'
+          assert d['headSha']=='9bea03e1855e7816651a28b7e4c3eb692be88841'
+          PY
+          gh run download 47739282797 --name BX-World-Bridge-0.2-experimental --dir bx-release
+          cd bx-release
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish exact compiled commit as an experimental prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create bx-world-bridge-v0.2.0-experimental \
+            --target 9bea03e1855e7816651a28b7e4c3eb692be88841 \
+            --title 'BX World Bridge 0.2 — PS4 experimental' \
+            --notes-file bx-world-bridge/RELEASE_NOTES.md \
+            --prerelease \
+            bx-release/BX-World-Bridge-0.2.pkg \
+            bx-release/BX-World-Bridge-0.2-sources.tar.gz \
+            bx-release/SHA256SUMS.txt

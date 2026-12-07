@@ -8,5 +8,9 @@
   "native_overlay": "applied to pinned upstream sources",
   "ps4_execution": "not tested",
   "minecraft_load": "not tested",
-  "build": "pending CI"
+  "build": "success",
+  "browser_controller_checks": 17,
+  "build_run_id": 47739282797,
+  "compiled_commit": "9bea03e1855e7816651a28b7e4c3eb692be88841",
+  "pkg_structure_validation": "passed"
 }
