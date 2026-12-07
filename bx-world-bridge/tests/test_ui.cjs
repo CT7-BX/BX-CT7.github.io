@@ -29,7 +29,7 @@ async function runUITests(fs,vm,platform,root) {
     const fetch=async(path,opts={})=>{
       requests.push({method:opts.method||'GET',path});
       const route=path.slice(('/api/'+key+'/').length);
-      if(route==='info')return json({ok:true,version:'0.3.0',firmware:'13.53',titleId:'CUSA00265'});
+      if(route==='info')return json({ok:true,version:'0.3.1',firmware:'13.53',titleId:'CUSA00265'});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
       if(route==='backups')return json({ok:true,backups:stored});
@@ -39,17 +39,19 @@ async function runUITests(fs,vm,platform,root) {
       if(route.startsWith('job/'))return json(jobs.get(route.slice(4))||{ok:true,found:false});
       throw new Error('Unexpected request: '+route);
     };
-    const context=vm.createContext({...platform,fetch,XMLHttpRequest:XHR,
+    const context=vm.createContext({...platform,dispatchFetch:fetch,XMLHttpRequest:XHR,
       setTimeout:(fn,ms)=>{const t=setTimeout(fn,ms);if(ms>=10000)t.unref?.();return t;},clearTimeout,setInterval,clearInterval,
       document:{getElementById:node,createElement:()=>element()},window:{addEventListener(){}},location:{hash:'',pathname:'/'},history:{replaceState(){}},
       sessionStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
       URL:{createObjectURL:blob=>{const id='blob:'+blobs.size;blobs.set(id,blob);return id;},revokeObjectURL(){}},
     });
-    vm.runInContext(core+'\nglobalThis.api=Bridge;\n'+transport+'\n'+ui,context);api=context.api;
-    return {node,requests,jobs,blobs,saved,api,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
+    // Browsers require the Window receiver; a receiver-insensitive mock hid the pairing defect.
+    vm.runInContext("globalThis.fetch=function(...args){if(this!==globalThis)throw new TypeError('Can only call Window.fetch on instances of Window');return dispatchFetch(...args);};",context);
+    vm.runInContext(core+'\nglobalThis.api=Bridge;\n'+transport+'\nglobalThis.Client=BXClient;\n'+ui,context);api=context.api;
+    return {node,requests,jobs,blobs,saved,api,Client:context.Client,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
   }
   async function connect(t){t.node('key').value=key;await t.click('connect');}
-  let t=setup();await connect(t);check(!t.node('connected').hidden,'Pairing opens the dashboard');check(t.node('metrics').children.some(e=>e.textContent.includes('13.53')),'Firmware is informational and shown');
+  let t=setup();await connect(t);check(!t.node('connected').hidden,'Pairing opens the dashboard with a Window receiver required by browser fetch');check(t.node('metrics').children.some(e=>e.textContent.includes('13.53')),'Firmware is informational and shown');
   await t.select();t.node('world').files.push({...t.node('world').files[0],name:'Segundo.mcworld'});await t.click('install');
   check(t.sends===2&&t.jobs.size===2,'Two queued worlds have distinct operation IDs and one POST each');
   check(t.node('status').textContent.includes('2 de 2'),'Queue reports both native confirmations');check(t.node('install').disabled,'Completed queue cannot be submitted by a repeated click');
@@ -72,6 +74,10 @@ async function runUITests(fs,vm,platform,root) {
   t=setup();await connect(t);await t.select(newer);await t.click('install');check(t.sends===0&&t.node('status').className==='error','Version check rejects a newer map before upload');
   t=setup('empty');await connect(t);check(t.node('install').disabled&&t.node('status').textContent.includes('Nenhum mundo'),'No donor world disables import with a useful explanation');
   t=setup();t.node('key').value='invalid';await t.click('connect');check(t.requests.length===0,'Invalid credentials never start an operation');
+  let injectedCalls=0;
+  const injected=new t.Client(key,{fetch:async(path,options)=>{injectedCalls++;return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,path,method:options.method})};}});
+  const injectedResult=await injected.request('info');
+  check(injectedCalls===1&&injectedResult.path==='/api/'+key+'/info'&&injectedResult.method==='GET','Injected transports still receive the correct route and request options');
   return {checks,status:'passed',scope:'Queue, backup/restore, mobile export, recovery and diagnostic controller; no real PS4 execution'};
 }
 if(typeof module!=='undefined')module.exports=runUITests;

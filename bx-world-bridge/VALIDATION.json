@@ -1,7 +1,7 @@
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "format_checks": 27,
-  "controller_checks": 33,
+  "controller_checks": 34,
   "native_metadata_checks": 171,
   "durable_state_suite": "passed: restart recovery, no replay, phase order, corrupt receipts, concurrent admission",
   "sanitizers": [
@@ -10,5 +10,6 @@
   ],
   "build": "pending CI",
   "ps4_execution": "not tested",
-  "minecraft_load": "not tested"
+  "minecraft_load": "not tested",
+  "connection_regression": "Window receiver required by fetch; injected transports retained"
 }

@@ -1,6 +1,14 @@
 Aplicativo PS4 experimental para Minecraft CUSA00265, com página hospedada no próprio console.
 
-Novidades da versão 0.3:
+Correção da versão 0.3.1:
+
+- Corrige o erro “Can only call Window.fetch on instances of Window” ao conectar pelo navegador.
+- Mantém o vínculo correto do fetch com a janela.
+- Adiciona verificação de conexão com um transporte que exige esse vínculo.
+
+Instale o PKG 0.3.1, reabra o aplicativo e recarregue a página pelo endereço mostrado no PS4. A página deve indicar 0.3.1. Use o código da sessão atual e mantenha a tela do aplicativo aberta.
+
+Funções da versão 0.3:
 
 - Fila de mapas e parada após o mapa atual.
 - Progresso por etapa e conferência dos arquivos copiados.

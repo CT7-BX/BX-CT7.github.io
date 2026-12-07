@@ -2,7 +2,8 @@
 class BXClient {
   constructor(token,options={}) {
     if(!/^[a-f0-9]{32}$/.test(token))throw new Error('Digite os 32 caracteres do código mostrado no PS4.');
-    this.token=token;this.fetch=options.fetch||globalThis.fetch;
+    // Window.fetch requires its browser receiver, even when stored on a client.
+    this.token=token;this.fetch=options.fetch||globalThis.fetch.bind(globalThis);
     this.XHR=options.XHR||globalThis.XMLHttpRequest;
     this.random=options.crypto||globalThis.crypto;
     this.delay=options.delay||((ms)=>new Promise(resolve=>setTimeout(resolve,ms)));
