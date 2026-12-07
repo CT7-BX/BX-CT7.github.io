@@ -58,3 +58,40 @@ with tempfile.TemporaryDirectory(prefix='bx-native-') as td:
         target.write_bytes(data);r=subprocess.run([str(binary),'patch',str(target)],capture_output=True)
         assert r.returncode in (0,2),r.stderr.decode();tests+=1
     print(f'{tests} native helper checks passed with AddressSanitizer/UBSan; PS4 APIs not executed.')
+
+# Exercise the actual persistent-credential helpers on a host filesystem.
+pair_code=source[source.index('static int pair_path('):source.index('static int write_all(')]
+random_code=source[source.index('static int random_hex('):source.index('/* Each trusted browser')]
+pair_host='''#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#define BX_MAX_PAIRS 8
+static char bx_pair_dir[256];
+static int bx_id_valid(const char* p){return strlen(p)==32&&strspn(p,"0123456789abcdef")==32;}
+'''+random_code+pair_code+'''
+int main(int argc,char** argv){
+ if(argc!=2)return 1;
+ snprintf(bx_pair_dir,sizeof(bx_pair_dir),"%s/",argv[1]);
+ char token[33],first[33],path[320];
+ if(pair_count(0)!=0||pair_valid("../escape"))return 2;
+ for(int i=0;i<BX_MAX_PAIRS;i++){
+   if(!pair_create(token)||!pair_valid(token))return 3;
+   if(i==0)strcpy(first,token);
+ }
+ if(pair_count(0)!=BX_MAX_PAIRS||pair_create(token))return 4;
+ if(!pair_path(path,sizeof(path),first)||unlink(path)||pair_valid(first))return 5;
+ if(!pair_create(token)||pair_count(0)!=BX_MAX_PAIRS)return 6;
+ if(pair_count(1)!=0||pair_count(0)!=0||pair_valid(token))return 7;
+ return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='bx-pair-') as td:
+    tmp=Path(td);(tmp/'pair.c').write_text(pair_host);binary=tmp/'pair-test';directory=tmp/'pairs';directory.mkdir()
+    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(tmp/'pair.c'),'-o',str(binary)],check=True)
+    subprocess.run([str(binary),str(directory)],check=True)
+    print('Native pairing storage, admission limit, path validation and revocation passed; PS4 transport not executed.')

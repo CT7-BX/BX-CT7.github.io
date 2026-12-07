@@ -29,6 +29,7 @@ save={prefix+'level.dat':level(),prefix+'db/CURRENT':b'old database',prefix+'sce
 archive('world.mcworld',world)
 archive('console-backup.zip',{**world,**{k[len(prefix):]:v for k,v in save.items() if k.startswith(prefix+'sce_sys/')}})
 archive('save.zip',save)
+archive('template.zip',{k[len(prefix):]:v for k,v in save.items() if k==prefix+'level.dat' or k.startswith(prefix+'sce_sys/')})
 archive('nested.mcworld',{'nested/world/'+k:v for k,v in world.items()})
 archive('newer.mcworld',{**world,'level.dat':level((1,22,0))})
 archive('wrong-cusa.zip',{**save,prefix+'sce_sys/param.sfo':sfo('CUSA00744')})

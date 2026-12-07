@@ -12,8 +12,8 @@ function savePair(value){
   savedPair=value;
   try{if(value)localStorage.setItem('bx-pair-v1',JSON.stringify(value));else localStorage.removeItem('bx-pair-v1');return true;}catch{return false;}
 }
+$('pair-name').value=savedPair?.name||'Meu PS4';
 function pairControls(){
-  $('pair-name').value=savedPair?.name||'Meu PS4';
   $('saved-console').textContent=savedPair?'Console salvo: '+savedPair.name:'Nenhum console salvo neste navegador.';
   $('forget-pair').hidden=!savedPair;
   $('save-pair').disabled=busy||!client||!report.console?.pairingSession||!!savedPair;

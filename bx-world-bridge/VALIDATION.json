@@ -10,5 +10,6 @@
     "inputMiB": 256,
     "expandedMiB": 512,
     "templateMiB": 32
-  }
+  },
+  "native_pairing_checks": "pending CI: token storage, cap, revoke, path validation"
 }

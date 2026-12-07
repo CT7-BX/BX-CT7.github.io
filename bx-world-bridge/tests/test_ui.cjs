@@ -5,7 +5,7 @@
 async function runUITests(fs,vm,platform,root) {
   const [core,transport,ui]=await Promise.all(['core.js','client.js','ui.js'].map(n=>fs.readFile(root+'/web/'+n,'utf8')));
   const bytes=async name=>new Uint8Array(await fs.readFile(root+'/tests/test-data/'+name));
-  const world=await bytes('world.mcworld'),newer=await bytes('newer.mcworld'),donor=await bytes('save.zip'),backup=await bytes('console-backup.zip');
+  const world=await bytes('world.mcworld'),newer=await bytes('newer.mcworld'),donor=await bytes('template.zip'),backup=await bytes('console-backup.zip');
   const model='BedrockWorldabc123XYZ0@P1',key='0123456789abcdef0123456789abcdef';
   let checks=0;const check=(v,m)=>{if(!v)throw new Error(m);checks++;};
   function setup(mode='success',persistent=new Map(),paired=new Set()){
@@ -83,7 +83,7 @@ async function runUITests(fs,vm,platform,root) {
   const persist=new Map(),paired=new Set();
   t=setup('success',persist,paired);await connect(t);await t.click('test-model');
   check(t.node('status').textContent.includes('Modelo lido com sucesso'),'Model diagnostic reads real fixture');
-  await t.click('save-pair');check(persist.has('bx-pair-v1')&&paired.size===1,'Explicit opt-in persists a distinct credential');
+  t.node('pair-name').value='PS4 Quarto';await t.click('save-pair');check(persist.has('bx-pair-v1')&&paired.size===1,'Explicit opt-in persists a distinct credential');check(JSON.parse(persist.get('bx-pair-v1')).name==='PS4 Quarto','Initial console nickname preserved');
   t.node('pair-name').value='PS4 Sala';await t.click('rename-pair');check(JSON.parse(persist.get('bx-pair-v1')).name==='PS4 Sala','Console nickname persists');
   t=setup('success',persist,paired);await t.ready;check(!t.node('connected').hidden&&t.requests[0].path.includes('b'.repeat(32)),'Reload reconnects automatically with saved credential');
   await t.click('forget-pair');check(!persist.has('bx-pair-v1')&&paired.size===0,'Forget revokes server token and local credential');
