@@ -37,6 +37,18 @@ async function runBridgeTests(api, fs, folder) {
     const data=await parsed.entries.get('large.bin').read();
     check(data.length===70*1048576&&data[data.length-1]===42,'70 MiB entry round-trip and CRC');
   }
+  const preflight=await api.inspectMap(w);
+  check(preflight.worldVersion===result.worldVersion&&preflight.tables===1&&preflight.checked===expect.worldFiles.length,'Independent map preflight');
+  await rejects(async()=>api.inspectMap(await read('bad-crc.mcworld')),'integridade');
+  await rejects(async()=>api.inspectMap(await read('missing-manifest.mcworld')),'manifesto');
+  await rejects(async()=>api.inspectMap(await read('two-worlds.mcworld')),'único mundo');
+  const conflict=api.zipStore(new Map([['file',new Uint8Array(1)],['file/child',new Uint8Array(1)]]));
+  await rejects(()=>api.openZip(conflict),'Conflito');
+  const badFolder=api.zipStore(new Map([['folder/',new Uint8Array(1)]]));
+  await rejects(()=>api.openZip(badFolder),'Diretório');
+  const longPath='x'.repeat(181);
+  const longFiles=new Map();for(const [k,e] of original.entries)longFiles.set(k,await e.read());longFiles.set(longPath,new Uint8Array(1));
+  await rejects(()=>api.inspectMap(api.zipStore(longFiles)),'Caminho do mundo');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

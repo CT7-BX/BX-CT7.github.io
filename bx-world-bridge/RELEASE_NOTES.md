@@ -1,3 +1,11 @@
+# BX World Bridge 0.4.0 — revisão de estabilidade (experimental)
+
+- Verificação independente dos mapas e teste de armazenamento próprio do PS4.
+- Rejeição de conflitos de caminhos, sobreposição de entradas ZIP, diretórios com dados e tamanhos inconsistentes.
+- Diagnósticos separados de metadados, mapa e transporte; respostas incertas consultam recibos.
+- Otimização do CRC e redução da retenção de arquivos durante pré-verificação.
+- Testes de regressão novos. Teste físico pendente.
+
 # BX World Bridge 0.3.5 — compatibilidade da consulta de arquivos (experimental)
 
 - Alternativa a lstat indisponível no OpenOrbis: abertura sem seguir links, consulta do descritor e tamanho via seek.

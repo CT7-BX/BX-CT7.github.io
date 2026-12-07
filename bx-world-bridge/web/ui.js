@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.3.5',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.4.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
 let savedPair=null;
@@ -19,6 +19,8 @@ function pairControls(){
   $('save-pair').disabled=busy||!client||!report.console?.pairingSession||!!savedPair;
   $('revoke-pairs').disabled=busy||!client||!report.console?.pairingSession;
   $('test-model').disabled=busy||!client||!models.length;
+  $('test-map').disabled=busy||!$('world').files.length;
+  $('test-fs').disabled=busy||!client;
   $('forget-pair').disabled=busy;
   $('rename-pair').disabled=busy||!savedPair;
 }
@@ -65,7 +67,7 @@ function recordError(error){
 async function importOne(input,name,fromBackup=false){
   const model=$('model').value;
   const packet=await client.prepare(input,model,fromBackup);
-  const fingerprint=Bridge.crc32(new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model;
+  const fingerprint=Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model;
   const recovery=lastContext?.fingerprint===fingerprint&&['pending','uncertain'].includes(lastContext.status);
   const job=recovery?lastContext.id:client.id();remember(job);
   lastContext={id:job,fingerprint,status:'pending'};
@@ -84,7 +86,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.3.5')throw new Error('Instale o PKG BX World Bridge 0.3.5 no PS4 para usar esta página.');
+    if(info.version!=='0.4.0')throw new Error('Instale o PKG BX World Bridge 0.4.0 no PS4 para usar esta página.');
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
@@ -128,6 +130,28 @@ $('revoke-pairs').addEventListener('click',async()=>{
   if(busy||!client||!report.console?.pairingSession)return;controls(true);
   try{await client.request('revoke-all',{method:'POST',body:new Uint8Array(0)});savePair(null);status('Todos os pareamentos persistentes foram revogados.');}
   catch(e){recordError(e);}finally{controls(false);}
+});
+$('test-map').addEventListener('click',async()=>{
+  if(busy||!$('world').files.length)return;controls(true);
+  const checks=[];report.mapChecks=checks;let bad=0;
+  try{
+    for(const file of Array.from($('world').files)){
+      try{
+        if(file.size>Bridge.limits.input)throw new Error('Arquivo acima de 256 MiB.');
+        const info=await Bridge.inspectMap(await file.arrayBuffer(),message=>status(message));
+        checks.push({file:file.name,ok:true,...info});
+      }catch(e){bad++;checks.push({file:file.name,ok:false,error:e.message});}
+    }
+    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
+  }finally{controls(false);}
+});
+$('test-fs').addEventListener('click',async()=>{
+  if(busy||!client)return;controls(true);
+  try{
+    const info=await client.request('fscheck');
+    report.fsCheck=info;
+    status('Diagnóstico do armazenamento: '+(info.passed?'aprovado':'falhou')+' · '+info.stage+' · errno='+info.errno,!info.passed);
+  }catch(e){recordError(e);}finally{controls(false);}
 });
 $('test-model').addEventListener('click',async()=>{
   if(busy||!client||!models.length)return;controls(true);

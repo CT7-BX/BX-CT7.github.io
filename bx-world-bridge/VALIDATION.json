@@ -1,6 +1,9 @@
 {
-  "version": "0.3.5",
-  "native_filesystem_fallback": "pending CI: forced fallback in layout, pairing and history suites",
+  "version": "0.4.0",
+  "format_checks": "pending CI",
+  "map_preflight": "pending CI",
+  "filesystem_check": "pending PS4 physical test",
+  "controller_checks": "pending CI",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "minecraft_load": "not tested",

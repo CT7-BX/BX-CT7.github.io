@@ -7,7 +7,7 @@ const Bridge = (() => {
   const u8 = value => value instanceof Uint8Array ? value : new Uint8Array(value);
   const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const table = Uint32Array.from({length:256}, (_,i) => { for(let j=0;j<8;j++) i=i&1 ? 0xedb88320^(i>>>1) : i>>>1; return i>>>0; });
-  function crc32(bytes) { let c=0xffffffff; for(const b of bytes)c=table[(c^b)&255]^(c>>>8); return (c^0xffffffff)>>>0; }
+  function crc32(bytes) { let c=0xffffffff; for(let i=0;i<bytes.length;i++)c=table[(c^bytes[i])&255]^(c>>>8); return (c^0xffffffff)>>>0; }
   function pathOK(path) {
     if(!path || path.startsWith('/') || /[\\:\u0000-\u001f]/.test(path) || path.split('/').some(p=>p==='..'||p==='.') || path.includes('//')) fail('O ZIP contém um caminho inválido.');
     return path;
@@ -34,7 +34,7 @@ const Bridge = (() => {
     if(d.getUint16(end+4,true)||d.getUint16(end+6,true)||d.getUint16(end+8,true)!==count)fail('ZIP dividido em partes não é suportado.');
     if(count===65535||start===0xffffffff||cdSize===0xffffffff)fail('ZIP64 não é suportado nesta versão.');
     if(count>12000||start+cdSize!==end)fail('Índice ZIP inválido ou com arquivos demais.');
-    const entries=new Map();let p=start,total=0;
+    const entries=new Map(),ranges=[];let p=start,total=0;
     for(let i=0;i<count;i++) {
       if(p+46>end||d.getUint32(p,true)!==0x02014b50)fail('Índice ZIP danificado.');
       const flags=d.getUint16(p+8,true), method=d.getUint16(p+10,true), crc=d.getUint32(p+16,true), packed=d.getUint32(p+20,true), size=d.getUint32(p+24,true), nl=d.getUint16(p+28,true), xl=d.getUint16(p+30,true), cl=d.getUint16(p+32,true), offset=d.getUint32(p+42,true);
@@ -43,15 +43,20 @@ const Bridge = (() => {
       if(flags&1)fail('ZIP protegido por senha não é suportado.');
       if(method!==0&&method!==8)fail('Use um ZIP comum, com compressão Deflate ou sem compressão.');
       if(entries.has(path))fail('O ZIP contém nomes de arquivo duplicados.');
-      if(size>FILE_LIMIT||(total+=size)>LIMIT)fail('O ZIP ultrapassa o limite de 512 MiB descompactados.');
+      if(size>LIMIT||(total+=size)>LIMIT)fail('O ZIP ultrapassa o limite de 512 MiB descompactados.');
       if(offset+30>start||d.getUint32(offset,true)!==0x04034b50)fail('Cabeçalho local do ZIP inválido.');
       const localNL=d.getUint16(offset+26,true), localXL=d.getUint16(offset+28,true), dataStart=offset+30+localNL+localXL;
       if(dataStart+packed>start || d.getUint16(offset+8,true)!==method || d.getUint16(offset+6,true)!==flags || dec.decode(bytes.subarray(offset+30,offset+30+localNL))!==path)fail('Cabeçalhos ZIP inconsistentes.');
       if((d.getUint32(p+38,true)>>>16 & 0xf000)===0xa000)fail('Links simbólicos não são suportados.');
+      ranges.push([offset,dataStart+packed]);
+      if(path.endsWith('/')&&(size||packed))fail('Diretório ZIP contém dados inesperados.');
+      if(method===0&&packed!==size)fail('Tamanho ZIP sem compressão inconsistente.');
       entries.set(path,{path,size,read:async()=>{const data=bytes.subarray(dataStart,dataStart+packed);const out=method===0?data:await inflateRaw(data,size);if(out.length!==size||crc32(out)!==crc)fail('Falha de integridade no arquivo '+path);return out;}});
       p+=46+nl+xl+cl;
     }
     if(p!==end)fail('Tamanho do índice ZIP inconsistente.');
+    ranges.sort((a,b)=>a[0]-b[0]);for(let i=1;i<ranges.length;i++)if(ranges[i][0]<ranges[i-1][1])fail('Entradas ZIP sobrepostas.');
+    for(const path of entries.keys()){const parts=path.split('/');if(path.endsWith('/')&&entries.has(path.slice(0,-1)))fail('Conflito de arquivo e diretório no ZIP.');for(let i=1;i<parts.length;i++)if(parts[i]&&entries.has(parts.slice(0,i).join('/')))fail('Conflito de arquivo e diretório no ZIP.');}
     return {entries,total};
   }
   function zipStore(files, asBlob=false) {
@@ -88,6 +93,23 @@ const Bridge = (() => {
   const compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i]?1:-1;return 0;};
   const ignored=p=>p.startsWith('__MACOSX/')||p.split('/').some(s=>s==='.DS_Store'||s.startsWith('._'));
   function worldRoot(zip){const roots=[...zip.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)level\.dat$/.test(p)).map(p=>p.slice(0,-9)).filter(root=>[...zip.entries.keys()].some(p=>p.startsWith(root+'db/')&&!p.endsWith('/')));if(roots.length!==1)fail('Selecione um único mundo Bedrock com level.dat e pasta db/.');return roots[0];}
+  async function scanWorld(world,root,wm,onProgress,options={},keepFiles=false) {
+    const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();
+    onProgress('Verificando os dados do mundo…');
+    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}if(enc.encode(rel).length>180||rel.split('/').length>32)fail('Caminho do mundo acima do limite do PS4: '+rel);const data=await entry.read();checked++;expanded+=data.length;names.add(rel);if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}if(keepFiles||rel==='db/CURRENT'||rel==='world_behavior_packs.json'||rel==='world_resource_packs.json')files.set(rel,data);if(checked%64===0)onProgress('Verificando '+checked+' arquivos…');}
+    const current=files.get('db/CURRENT');if(!current)fail('O mundo não contém db/CURRENT.');const manifest=dec.decode(current).trim();if(!/^MANIFEST-\d+$/.test(manifest)||!names.has('db/'+manifest))fail('O manifesto do banco de dados está ausente.');
+    if(!tables)warnings.push('Mundo sem tabelas .ldb/.sst: os dados podem estar apenas no log. A estrutura interna do banco não foi validada.');
+    for(const n of ['world_behavior_packs.json','world_resource_packs.json'])if(files.has(n)){let packs;try{packs=JSON.parse(dec.decode(files.get(n)));}catch{fail(n+' está danificado.');}if(!Array.isArray(packs))fail(n+' precisa conter uma lista.');if(packs.length)warnings.push('O mundo referencia complementos/texturas. Arquivos externos ou protegidos podem faltar no PS4.');}
+    if(wm.meta.experiments&&Object.values(wm.meta.experiments).some(v=>v===1||v===true))warnings.push('O mundo usa recursos experimentais; a comparação de versões não garante compatibilidade.');
+    return {files,warnings:[...new Set(warnings)],tables,checked,expanded};
+  }
+  async function inspectMap(input,onProgress=()=>{},options={}) {
+    onProgress('Conferindo o ZIP do mapa…');
+    const world=openZip(input),root=worldRoot(world),wm=levelMeta(await world.entries.get(root+'level.dat').read());
+    const v=version(wm.meta);
+    const {warnings,tables,checked,expanded}=await scanWorld(world,root,wm,onProgress,options,false);
+    return {name:String(wm.meta.LevelName||'Mundo sem nome'),worldVersion:v.join('.'),storageVersion:wm.storage,tables,checked,expanded,warnings,root};
+  }
   async function inspect(worldBytes,saveBytes,onProgress=()=>{},options={}) {
     onProgress('Conferindo os arquivos ZIP…');const world=openZip(worldBytes),save=openZip(saveBytes);
     if(world.total+save.total>LIMIT)fail('A soma dos arquivos descompactados ultrapassa 512 MiB.');
@@ -102,13 +124,7 @@ const Bridge = (() => {
     if(compare(wv,sv)>0||wm.storage>sm.storage)fail('O mapa foi salvo numa versão mais recente que o modelo do PS4. Esta ferramenta não faz downgrade.');
     const min=wm.meta.MinimumCompatibleClientVersion||wm.meta.minimumCompatibleClientVersion;
     if(Array.isArray(min)&&min.length>=3&&compare(min,sv)>0)fail('O mapa exige uma versão de Minecraft superior à do modelo.');
-    const files=new Map(),warnings=[];let tables=0;
-    onProgress('Verificando os dados do mundo…');
-    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}const data=await entry.read();if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}files.set(rel,data);}
-    const current=files.get('db/CURRENT');if(!current)fail('O mundo não contém db/CURRENT.');const manifest=dec.decode(current).trim();if(!/^MANIFEST-\d+$/.test(manifest)||!files.has('db/'+manifest))fail('O manifesto do banco de dados está ausente.');
-    if(!tables)warnings.push('Mundo sem tabelas .ldb/.sst: os dados podem estar apenas no log. A estrutura interna do banco não foi validada.');
-    for(const n of ['world_behavior_packs.json','world_resource_packs.json'])if(files.has(n)){let packs;try{packs=JSON.parse(dec.decode(files.get(n)));}catch{fail(n+' está danificado.');}if(!Array.isArray(packs))fail(n+' precisa conter uma lista.');if(packs.length)warnings.push('O mundo referencia complementos/texturas. Arquivos externos ou protegidos podem faltar no PS4.');}
-    if(wm.meta.experiments&&Object.values(wm.meta.experiments).some(v=>v===1))warnings.push('O mundo usa recursos experimentais; a comparação de versões não garante compatibilidade.');
+    const {files,warnings,tables}=await scanWorld(world,root,wm,onProgress,options,true);
     for(const [path,entry] of save.entries)if(path.startsWith(prefix+'sce_sys/')&&!path.endsWith('/')&&!ignored(path))files.set(path.slice(prefix.length),await entry.read());
     return {files,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables};
   }
@@ -128,6 +144,6 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,inspect,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,inspectMap,inspect,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

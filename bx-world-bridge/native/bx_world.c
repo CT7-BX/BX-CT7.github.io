@@ -461,12 +461,35 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.5\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.4.0\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
     if(ok)ok=web_printf(&json,&length,"]}");
     if(!ok){free(json);return 0;}res->data=json;res->size=length;strcpy(res->type,".json");return 1;
+}
+/* Test only a private temporary file. Never touch an existing game save. */
+static int fscheck_reply(web_response_t* res)
+{
+    char nonce[33],path[256],json[256];const char* stage="random";
+    int passed=0,code=0,created=0,fd=-1;
+    struct stat st;unsigned char data[8]={0x42,0x58,1,2,3,4,5,6},got[8];
+    errno=0;
+    if(!random_hex(nonce,16))goto done;
+    snprintf(path,sizeof(path),BX_ROOT "history/fscheck-%s.tmp",nonce);
+    stage="create";fd=open(path,O_RDWR|O_CREAT|O_EXCL,0600);if(fd<0)goto done;created=1;
+    stage="write";if(write(fd,data,sizeof(data))!=(ssize_t)sizeof(data)||fsync(fd))goto done;
+    stage="read";if(lseek(fd,0,SEEK_SET)<0||read(fd,got,sizeof(got))!=(ssize_t)sizeof(got)||memcmp(data,got,sizeof(data)))goto done;
+    stage="descriptor";if(fstat(fd,&st)||!S_ISREG(st.st_mode))goto done;
+    stage="path";if(bx_file_stat(path,&st)||!S_ISREG(st.st_mode)||st.st_size!=sizeof(data))goto done;
+    stage="directory";if(bx_file_stat(BX_ROOT "history/",&st)||!S_ISDIR(st.st_mode))goto done;
+    stage="complete";passed=1;
+done:
+    if(!passed)code=errno;
+    if(fd>=0&&close(fd)&&passed){stage="close";code=errno;passed=0;}
+    if(created&&unlink(path)&&passed){stage="cleanup";code=errno;passed=0;}
+    snprintf(json,sizeof(json),"{\"ok\":true,\"passed\":%s,\"stage\":\"%s\",\"errno\":%d}",passed?"true":"false",stage,code);
+    return reply(res,json,".json");
 }
 static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
 {
@@ -505,8 +528,12 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.5\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.4.0\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
             return reply(res,json,".json");
+        }
+        if(!strcmp(route,"fscheck")){
+            if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"Console ocupado.");
+            int ret=fscheck_reply(res);pthread_mutex_unlock(&bx_lock);return ret;
         }
         if(!strcmp(route,"history"))return history_reply(res);
         if(!strcmp(route,"backups"))return backups_reply(res);
@@ -588,7 +615,8 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         &&mkdirs(meta_dst)>=0&&copy_tree(meta_src,meta_dst,0,0);
     unsigned actual_files=0;total=0;
     if(header_ok)header_ok=tree_size(stage,0,&total,&actual_files);
-    if(!header_ok||!validate_world(stage,model_level)){answer=import_error(res,id,"Mapa Bedrock invalido ou formato mais novo que o modelo.");goto cleanup;}
+    if(!header_ok){answer=import_error(res,id,"MODELO_PREPARACAO: falha ao copiar ou medir metadados locais.");goto cleanup;}
+    if(!validate_world(stage,model_level)){answer=import_error(res,id,"MAPA_VALIDACAO: cabecalho Bedrock ou manifesto invalido; confira a versao.");goto cleanup;}
     char new_id[64];
     if(!install_new(stage,total,model,&layout,new_id,sizeof(new_id))){answer=import_error(res,id,"Falha ao criar, verificar ou desmontar o novo save. Confira o historico antes de repetir.");goto cleanup;}
     if(!bx_state_update(BX_COMPLETE,total,total,NULL,new_id)){
@@ -623,7 +651,7 @@ void bx_world_open(list_t* saves)
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.3.5 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.4.0 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }

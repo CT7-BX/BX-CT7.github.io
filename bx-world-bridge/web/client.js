@@ -28,7 +28,7 @@ class BXClient {
         return data;
       }
       return new Uint8Array(await response.arrayBuffer());
-    } finally {clearTimeout(timer);}
+    } catch(e) {if(e.name==='AbortError')throw new Error('Tempo limite ao consultar o PS4. Confira a rede e o aplicativo aberto.');throw e;} finally {clearTimeout(timer);}
   }
   async prepare(input,model,fromBackup=false) {
     this.progress({status:'preparing',message:'Lendo o modelo diretamente do PS4…'});
@@ -67,8 +67,8 @@ class BXClient {
       const xhr=new this.XHR();xhr.open('POST',this.route('import/'+encodeURIComponent(model)+'/'+id));
       xhr.timeout=1200000;xhr.setRequestHeader('Content-Type','application/zip');
       xhr.upload.onprogress=e=>{if(e.lengthComputable)this.progress({status:'receiving',progress:Math.round(30*e.loaded/e.total),message:'Enviando para o PS4: '+Math.round(100*e.loaded/e.total)+'%'});};
-      xhr.onload=()=>{try{const data=JSON.parse(xhr.responseText);if(xhr.status!==200||!data.ok)throw new Error(data.error||'O PS4 recusou o pacote.');resolve(data);}catch(e){reject(e);}};
-      xhr.onerror=xhr.ontimeout=()=>{const e=new Error('A conexão caiu; conferindo o resultado no console…');e.uncertain=true;reject(e);};
+      xhr.onload=()=>{try{const data=JSON.parse(xhr.responseText);if(xhr.status!==200||!data.ok){const e=new Error(data.error||'O PS4 recusou o pacote.');e.uncertain=true;throw e;}resolve(data);}catch(e){e.uncertain=true;reject(e);}};
+      xhr.onerror=xhr.ontimeout=xhr.onabort=()=>{const e=new Error('A conexão caiu; conferindo o resultado no console…');e.uncertain=true;reject(e);};
       xhr.send(bytes);
     });
   }

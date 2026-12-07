@@ -1,4 +1,4 @@
-# BX World Bridge 0.3.5
+# BX World Bridge 0.4.0
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -64,7 +64,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.35. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.40. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 
@@ -77,6 +77,10 @@ GPL-3.0-or-later; os créditos e licenças da base e dependências são preserva
 
 Projeto independente, sem vínculo com Mojang, Microsoft ou Sony.
 
-A suíte 0.3.5 inclui casos determinísticos adicionais de profundidade, links simbólicos, cabeçalhos truncados, múltiplos candidatos e estruturas aleatórias, além de reconexão com credencial revogada. Os testes de host não substituem o console.
+A suíte 0.4.0 inclui casos determinísticos adicionais de profundidade, links simbólicos, cabeçalhos truncados, múltiplos candidatos e estruturas aleatórias, além de reconexão com credencial revogada. Os testes de host não substituem o console.
 
-Na versão 0.3.5, a consulta de atributos tenta lstat e, se indisponível, abre o arquivo sem seguir links simbólicos e verifica o descritor. A suíte força a alternativa em host (pareamento, busca de modelo e histórico). O diagnóstico inclui errno. A execução em PS4 continua pendente.
+Na versão 0.4.0, a consulta de atributos tenta lstat e, se indisponível, abre o arquivo sem seguir links simbólicos e verifica o descritor. A suíte força a alternativa em host (pareamento, busca de modelo e histórico). O diagnóstico inclui errno. A execução em PS4 continua pendente.
+
+## Revisão 0.4.0
+
+Verificar mapas sem importar testa o ZIP, CRC, cabeçalho NBT, versão, manifesto, tabelas e limites de caminhos de maneira independente do modelo PS4. Não grava mundos. Testar armazenamento cria e remove apenas um arquivo temporário próprio, verificando escrita, leitura, descritor, consulta de atributos e diretório. Falhas de resposta após envio são tratadas como resultado incerto, consultando o recibo em vez de reenviar. Diagnóstico distingue falha de preparação de metadados de falha de validação do mapa. Referências: https://github.com/orbis-ports/orbis-compat e https://minecraft.wiki/w/Bedrock_Edition_level_format . Não garante compatibilidade de chunks, nem substitui teste em console.
