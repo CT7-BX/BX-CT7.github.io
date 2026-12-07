@@ -1,3 +1,7 @@
+# BX World Bridge 0.7.4 Classic — Transfer Engine (experimental)
+
+Resumable 4 MiB uploads with block CRC32, persistent confirmed offsets, bounded retries, explicit staging discard and legacy fallback. Native journal tests and browser transport simulation. Physical PS4 and measured throughput pending.
+
 # BX World Bridge 0.7.3 Classic — comparative performance diagnostics
 
 Individual optional resource-pack isolation; conservative dependency checks; original data retained. Physical PS4 test and FPS measurements pending.

@@ -1,8 +1,12 @@
 {
-  "version": "0.7.3",
-  "base": "0.7.2-classic",
+  "version": "0.7.4",
+  "base": "0.7.3-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
-  "fps": "not measured",
-  "scope": "individual resource-reference isolation"
+  "throughput": "not measured",
+  "transfer": "4 MiB blocks, persisted offsets, CRC32, legacy fallback",
+  "limits": {
+    "inputMiB": 256,
+    "expandedMiB": 512
+  }
 }

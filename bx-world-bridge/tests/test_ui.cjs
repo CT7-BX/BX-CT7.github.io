@@ -34,7 +34,7 @@ async function runUITests(fs,vm,platform,root) {
       if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
-      if(route==='info')return json({ok:true,version:'0.7.3',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
+      if(route==='info')return json({ok:true,version:'0.7.4',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='fscheck')return json({ok:true,passed:true,stage:'complete',errno:0});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
@@ -104,6 +104,10 @@ async function runUITests(fs,vm,platform,root) {
   const injected=new t.Client(key,{fetch:async(path,options)=>{injectedCalls++;return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,path,method:options.method})};}});
   const injectedResult=await injected.request('info');
   check(injectedCalls===1&&injectedResult.path==='/api/'+key+'/info'&&injectedResult.method==='GET','Injected transports still receive the correct route and request options');
+  const offsets=[];let confirmed=0,dropped=false,commits=0;const body=new Blob([new Uint8Array(4*1048576+7)]);
+  const chunkClient=new t.Client(key,{delay:async()=>{},fetch:async(path,opts)=>{const route=path.slice(('/api/'+key+'/').length);let result;if(route.startsWith('job/'))result={ok:true,found:false};else if(route.startsWith('transfer/'))result={ok:true,confirmed};else if(route.startsWith('chunk/')){const pieces=route.split('/'),offset=Number(pieces[5]);offsets.push(offset);check(offset===confirmed,'Only the next confirmed block is sent');confirmed+=opts.body.size;if(!dropped){dropped=true;throw Error('response lost after durable write');}result={ok:true,confirmed};}else if(route.startsWith('commit/')){commits++;result={ok:true,status:'complete',installed:true};}else throw Error(route);return {ok:true,headers:{get:()=> 'application/json'},json:async()=>result};}});
+  await chunkClient.install(model,'c'.repeat(32),body,{chunkBytes:4*1048576,fingerprint:'deadbeef'});
+  check(offsets.length===2&&offsets[0]===0&&offsets[1]===4*1048576&&commits===1,'Lost acknowledgement resumes next block without duplicate upload');
   return {checks,status:'passed',scope:'Queue, backup/restore, mobile export, recovery and diagnostic controller; no real PS4 execution'};
 }
 if(typeof module!=='undefined')module.exports=runUITests;

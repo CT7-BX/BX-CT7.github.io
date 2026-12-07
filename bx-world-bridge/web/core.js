@@ -8,6 +8,11 @@ const Bridge = (() => {
   const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const table = Uint32Array.from({length:256}, (_,i) => { for(let j=0;j<8;j++) i=i&1 ? 0xedb88320^(i>>>1) : i>>>1; return i>>>0; });
   function crc32(bytes) { let c=0xffffffff; for(let i=0;i<bytes.length;i++)c=table[(c^bytes[i])&255]^(c>>>8); return (c^0xffffffff)>>>0; }
+  async function archiveFingerprint(blob){
+    let c=0xffffffff;
+    for(let at=0;at<blob.size;at+=4*1048576){const data=new Uint8Array(await blob.slice(at,at+4*1048576).arrayBuffer());for(let i=0;i<data.length;i++)c=table[(c^data[i])&255]^(c>>>8);}
+    return ((c^0xffffffff)>>>0).toString(16).padStart(8,'0');
+  }
   function pathOK(path) {
     if(!path || path.startsWith('/') || /[\\:\u0000-\u001f]/.test(path) || path.split('/').some(p=>p==='..'||p==='.') || path.includes('//')) fail('O ZIP contém um caminho inválido.');
     return path;
@@ -342,7 +347,7 @@ const Bridge = (() => {
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'0.7.3',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'0.7.4',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -356,6 +361,6 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

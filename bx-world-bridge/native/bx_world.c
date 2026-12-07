@@ -25,6 +25,7 @@
 #include "sfo.h"
 #include "bx_world.h"
 #include "bx_state.h"
+#include "bx_transfer.h"
 #include "bx_fs.h"
 #include "bx_world_page.h"
 
@@ -39,6 +40,7 @@
 #define BX_MAX_PAIRS 8
 static pthread_mutex_t bx_pair_lock=PTHREAD_MUTEX_INITIALIZER;
 static char bx_pair_dir[256];
+static char bx_transfer_dir[256];
 static pthread_mutex_t bx_lock=PTHREAD_MUTEX_INITIALIZER;
 static save_entry_t* bx_models[512];
 static size_t bx_count;
@@ -461,7 +463,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.7.3\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.7.4\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -490,6 +492,46 @@ done:
     if(created&&unlink(path)&&passed){stage="cleanup";code=errno;passed=0;}
     snprintf(json,sizeof(json),"{\"ok\":true,\"passed\":%s,\"stage\":\"%s\",\"errno\":%d}",passed?"true":"false",stage,code);
     return reply(res,json,".json");
+}
+static int transfer_offset_reply(web_response_t* res,uint64_t offset){
+    char json[160];snprintf(json,sizeof(json),"{\"ok\":true,\"confirmed\":%llu}",(unsigned long long)offset);return reply(res,json,".json");
+}
+static int transfer_route(web_request_t* req,web_response_t* res,const char* route){
+    if(!bx_transfer_dir[0])return error_reply(res,"Armazenamento de transferencias indisponivel.");
+    if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"Console ocupado. Aguarde e tente novamente.");
+    int answer=0;
+    if(!strcmp(route,"transfer-discard")&&req->method==WEB_METHOD_POST){
+        answer=bx_transfer_discard(bx_transfer_dir)?reply(res,"{\"ok\":true}",".json"):error_reply(res,"Falha ao descartar transferencia.");
+        goto done;
+    }
+    const int chunk=!strncmp(route,"chunk/",6)&&req->method==WEB_METHOD_POST;
+    const int status=!strncmp(route,"transfer/",9)&&req->method==WEB_METHOD_GET;
+    if(!chunk&&!status){answer=error_reply(res,"Operacao de transferencia invalida.");goto done;}
+    char model[32]={0},id[33]={0},fp[9]={0},crc_text[9]={0};
+    unsigned long long total=0,offset=0;int used=0;
+    const char* args=route+(chunk?6:9);
+    int fields=chunk?sscanf(args,"%31[^/]/%32[0-9a-f]/%8[0-9a-f]/%llu/%llu/%8[0-9a-f]%n",model,id,fp,&total,&offset,crc_text,&used):sscanf(args,"%31[^/]/%32[0-9a-f]/%8[0-9a-f]/%llu%n",model,id,fp,&total,&used);
+    if(fields!=(chunk?6:4)||!used||args[used]||!save_name_valid(model)||!bx_id_valid(id)||strlen(fp)!=8||!total||total>BX_TRANSFER_MAX){
+        answer=error_reply(res,"Parametros de transferencia invalidos.");goto done;
+    }
+    bx_record receipt;if(bx_state_get(id,&receipt)){answer=error_reply(res,"Operacao ja registrada. Confira o historico.");goto done;}
+    bx_transfer t;int r=bx_transfer_read(bx_transfer_dir,&t);
+    if(r<0){answer=error_reply(res,"Registro de envio incompleto invalido. Descarte somente o envio temporario antes de repetir.");goto done;}
+    if(r==1&&!bx_transfer_matches(&t,id,model,fp,total)){answer=error_reply(res,"Existe outro envio incompleto. Selecione o mesmo mapa e perfil ou descarte o envio temporario.");goto done;}
+    if(status){answer=transfer_offset_reply(res,r==1?t.confirmed:0);goto done;}
+    uint64_t confirmed=r==1?t.confirmed:0;
+    if(offset!=confirmed||offset>=total||strlen(crc_text)!=8){answer=error_reply(res,"Offset divergente. Consulte a transferencia.");goto done;}
+    uint64_t remaining=total-offset;size_t need=remaining<BX_CHUNK_BYTES?(size_t)remaining:BX_CHUNK_BYTES;
+    if(req->content_length<=0||(uint64_t)req->content_length!=need){answer=error_reply(res,"Tamanho de bloco invalido.");goto done;}
+    unsigned char* data=malloc(need);if(!data){answer=error_reply(res,"Memoria insuficiente para bloco.");goto done;}
+    size_t got=0;while(got<need){size_t ask=need-got>65536?65536:need-got;int n=web_body_read(req,data+got,ask);if(n<=0||(size_t)n>ask)break;got+=(size_t)n;}
+    uint32_t crc=(uint32_t)strtoul(crc_text,NULL,16);
+    if(got!=need||bx_transfer_crc(data,need)!=crc)answer=error_reply(res,"Bloco incompleto ou CRC incorreto; nenhum byte foi confirmado.");
+    else if((r==1||bx_transfer_begin(bx_transfer_dir,id,model,fp,total,&t))&&bx_transfer_append(bx_transfer_dir,&t,offset,data,need,crc))answer=transfer_offset_reply(res,t.confirmed);
+    else answer=error_reply(res,"Falha ao gravar ou confirmar o bloco; confira o espaco e retome.");
+    free(data);
+done:
+    pthread_mutex_unlock(&bx_lock);return answer;
 }
 static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
 {
@@ -524,11 +566,12 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         return ok?reply(res,"{\"ok\":true}",".json"):error_reply(res,"Use o codigo atual do PS4 para revogar os dispositivos.");
     }
     pthread_mutex_unlock(&bx_pair_lock);
+    if(!strncmp(route,"chunk/",6)||!strncmp(route,"transfer/",9)||!strcmp(route,"transfer-discard"))return transfer_route(req,res,route);
     if(req->method==WEB_METHOD_GET){
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.7.3\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.7.4\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu,\"chunkBytes\":%u}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE,bx_transfer_dir[0]?BX_CHUNK_BYTES:0);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"fscheck")){
@@ -553,7 +596,8 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     char op[16]={0},model_id[32]={0},id[33]={0},extra;
     int parts=sscanf(route,"%15[^/]/%31[^/]/%32[0-9a-f]%c",op,model_id,id,&extra);
     if(parts<2||parts==4)return error_reply(res,"Operacao invalida.");
-    int is_import=!strcmp(op,"import")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
+    int is_commit=!strcmp(op,"commit")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
+    int is_import=(!strcmp(op,"import")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id))||is_commit;
     int is_backup=!strcmp(op,"backup")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
     int is_template=!strcmp(op,"template")&&req->method==WEB_METHOD_GET&&parts==2&&!strchr(strchr(route,'/')+1,'/');
     if(!is_import&&!is_backup&&!is_template)return error_reply(res,"Operacao invalida.");
@@ -569,6 +613,8 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         else answer=error_reply(res,"Falha no backup. Limites: 256 MiB compactados e 512 MiB expandidos.");
         goto unlock;
     }
+    bx_transfer staged;memset(&staged,0,sizeof(staged));
+    if(is_commit&&(!bx_transfer_dir[0]||bx_transfer_read(bx_transfer_dir,&staged)!=1||strcmp(staged.id,id)||strcmp(staged.model,model_id)||staged.confirmed!=staged.total)){answer=error_reply(res,"Envio por blocos ainda incompleto. Retome o mapa antes de instalar.");goto unlock;}
     char nonce[33],job[256],upload[300],stage[300],modelzip[300];
     if(is_import){int start=bx_state_begin(id,model_id);if(start!=1){bx_record r;answer=start==2&&bx_state_get(id,&r)?record_reply(res,&r):error_reply(res,"Nao foi possivel registrar a operacao.");goto unlock;}snprintf(nonce,sizeof(nonce),"%s",id);}
     else if(!random_hex(nonce,16)){answer=error_reply(res,"Falha ao criar uma sessao segura.");goto unlock;}
@@ -593,7 +639,8 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         goto cleanup;
     }
     uint64_t total=0;
-    if(!bx_state_update(BX_RECEIVING,0,req->content_length>0?(uint64_t)req->content_length:0,NULL,NULL)||!receive_zip(req,upload)){
+    uint64_t receive_total=is_commit?staged.total:(req->content_length>0?(uint64_t)req->content_length:0);
+    if(!bx_state_update(BX_RECEIVING,0,receive_total,NULL,NULL)||(is_commit?!bx_transfer_move(bx_transfer_dir,&staged,upload):!receive_zip(req,upload))){
         answer=import_error(res,id,"Envio incompleto ou limite de tamanho excedido.");goto cleanup;
     }
     if(!bx_state_update(BX_VALIDATING,0,0,NULL,NULL)||!extract_checked(upload,stage,&total,1)){
@@ -648,10 +695,12 @@ void bx_world_open(list_t* saves)
     snprintf(bx_pair_dir,sizeof(bx_pair_dir),BX_ROOT "pairs/%08x/",(unsigned)apollo_config.user_id);
     if(mkdirs(bx_pair_dir)<0){bx_pair_dir[0]=0;}
     clean_interrupted_staging();
+    snprintf(bx_transfer_dir,sizeof(bx_transfer_dir),BX_ROOT "transfers/%08x/",(unsigned)apollo_config.user_id);
+    if(mkdirs(bx_transfer_dir)<0)bx_transfer_dir[0]=0;
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.7.3 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.7.4 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }
