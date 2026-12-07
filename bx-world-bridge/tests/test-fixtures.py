@@ -27,6 +27,7 @@ world={'level.dat':level(),'levelname.txt':'Teste de transferência'.encode(),'d
 prefix='PS4/APOLLO/00000001_CUSA00265_BedrockWorldabc123XYZ0@P1/'
 save={prefix+'level.dat':level(),prefix+'db/CURRENT':b'old database',prefix+'sce_sys/param.sfo':sfo(),prefix+'sce_sys/keystone':bytes(range(32)),prefix+'sce_sys/icon0.png':b'synthetic icon'}
 archive('world.mcworld',world)
+archive('explicit-dirs.mcworld',{'db/':b'',**world})
 archive('console-backup.zip',{**world,**{k[len(prefix):]:v for k,v in save.items() if k.startswith(prefix+'sce_sys/')}})
 archive('save.zip',save)
 archive('template.zip',{**{k[len(prefix):]:v for k,v in save.items() if k==prefix+'level.dat' or k.startswith(prefix+'sce_sys/')},'bx-model-layout.txt':b'world/level.dat_old'})

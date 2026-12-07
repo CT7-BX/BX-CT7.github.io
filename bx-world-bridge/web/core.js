@@ -49,7 +49,7 @@ const Bridge = (() => {
       if(dataStart+packed>start || d.getUint16(offset+8,true)!==method || d.getUint16(offset+6,true)!==flags || dec.decode(bytes.subarray(offset+30,offset+30+localNL))!==path)fail('Cabeçalhos ZIP inconsistentes.');
       if((d.getUint32(p+38,true)>>>16 & 0xf000)===0xa000)fail('Links simbólicos não são suportados.');
       ranges.push([offset,dataStart+packed]);
-      if(path.endsWith('/')&&(size||packed))fail('Diretório ZIP contém dados inesperados.');
+      if(path.endsWith('/')&&size)fail('Diretório ZIP contém dados inesperados.');
       if(method===0&&packed!==size)fail('Tamanho ZIP sem compressão inconsistente.');
       entries.set(path,{path,size,read:async()=>{const data=bytes.subarray(dataStart,dataStart+packed);const out=method===0?data:await inflateRaw(data,size);if(out.length!==size||crc32(out)!==crc)fail('Falha de integridade no arquivo '+path);return out;}});
       p+=46+nl+xl+cl;

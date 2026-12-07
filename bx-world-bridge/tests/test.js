@@ -37,6 +37,7 @@ async function runBridgeTests(api, fs, folder) {
     const data=await parsed.entries.get('large.bin').read();
     check(data.length===70*1048576&&data[data.length-1]===42,'70 MiB entry round-trip and CRC');
   }
+  check((await api.inspectMap(await read('explicit-dirs.mcworld'))).tables===1,'Valid deflated empty directory records accepted');
   const preflight=await api.inspectMap(w);
   check(preflight.worldVersion===result.worldVersion&&preflight.tables===1&&preflight.checked===expect.worldFiles.length,'Independent map preflight');
   await rejects(async()=>api.inspectMap(await read('bad-crc.mcworld')),'integridade');
