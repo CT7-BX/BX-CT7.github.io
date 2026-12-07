@@ -1,3 +1,12 @@
+# BX World Bridge 3.4.0 Classic — Performance & Compatibility (experimental)
+
+- Conservative automatic optimization of eligible simple standalone item PNGs in copies, with before/after metrics.
+- Proposed Fat/Slim/Pro and automatic profiles, chunk coverage and actor region summary, texture conflict and missing-reference import guidance.
+- Expanded curated item catalogue and existing health/hunger attribute editing.
+- Dashboard, import assistant and session error history.
+
+No physical validation or FPS benchmark; no complete catalogue, full terrain rendering, structure import, persistent addon library, GB streaming, free-space measurement, incremental backup or arbitrary texture repair.
+
 # BX World Bridge 3.3.0 Classic — Transfer Turbo (experimental)
 
 - Optional adaptive 4/8/16 MiB upload blocks with retries, pause, CRC and archive compression reuse.

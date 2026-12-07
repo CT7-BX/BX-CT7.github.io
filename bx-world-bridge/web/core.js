@@ -162,7 +162,7 @@ const Bridge = (() => {
     }
     return {packs,issues:[...new Set(issues)],active,candidates,isolationCandidates,activationCandidates,textureReferences:{unresolvedCount,examples:unresolved,registryErrors,note:'Ausentes nos pacotes incorporados ativos; podem existir no jogo base, subpacks ou recursos globais.'},disabled:[],refs,uncertain};
   }
-  function performanceProfile(value){return ['balanced','performance'].includes(value)?value:'original';}
+  function performanceProfile(value){return ({fat:'performance',slim:'performance',pro:'balanced',auto:'performance'})[value]||(['balanced','performance'].includes(value)?value:'original');}
   const crcTableC=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0x82f63b78^(i>>>1):i>>>1;return i>>>0;});
   function crc32c(bytes){let c=0xffffffff;for(const b of bytes)c=crcTableC[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
   function checkTable(raw){
@@ -177,6 +177,55 @@ const Bridge = (() => {
       return {ok:true,blocks:2};
     }catch(e){return {ok:false,reason:e.message};}
   }
+
+  // Only simple standalone item texture packs are eligible; unknown assets and
+  // aliases are intentionally excluded. The browser provides the PNG encoder.
+  async function optimizeItemTextures(files,resize,onProgress=()=>{}){
+    if(typeof resize!=='function')fail('Codificador PNG não disponível.');
+    const audit=await auditPacks(archiveFromMap(files),''),changes=[],skipped=[];let pixelsBefore=0,pixelsAfter=0,examined=0;
+    for(const pack of audit.packs){
+      if(!pack.enabled||pack.kind!=='resource'||!audit.isolationCandidates.includes(pack.id)||pack.hasSubpacks||pack.legacy||pack.sky)continue;
+      const prefix=pack.folder+'/',names=[...files.keys()].filter(n=>n.startsWith(prefix)).map(n=>n.slice(prefix.length));
+      if(names.some(n=>!['manifest.json','pack_icon.png','textures/item_texture.json'].includes(n)&&!/^textures\/items\/[a-z0-9_/-]+\.png$/.test(n))){skipped.push(pack.name+': contém outros tipos de recursos');continue;}
+      const registry=files.get(prefix+'textures/item_texture.json');if(!registry)continue;
+      let data;try{data=JSON.parse(dec.decode(registry));}catch{continue;}
+      const items=data?.texture_data;if(!items||typeof items!=='object'||Array.isArray(items))continue;
+      const refs=new Set();for(const item of Object.values(items)){const t=item?.textures;if(typeof t==='string'&&/^textures\/items\/[a-z0-9_/-]+$/.test(t))refs.add(t+'.png');}
+      for(const rel of refs){
+        if(examined>=24)break;
+        const path=prefix+rel,b=files.get(path);if(!b||b.length>8*1048576)continue;
+        const header=textureHeader(b);if(!header||header.width!==header.height||header.width<256||header.width>2048)continue;
+        if(audit.packs.some(q=>q.enabled&&q.folder!==pack.folder&&files.has(q.folder+'/'+rel)))continue;
+        let plan;try{plan=textureResizePlan(b,2);}catch{continue;}
+        examined++;
+        try{
+          const resized=u8(await resize(b,plan));
+          const h=textureHeader(resized);
+          if(!h||h.width!==plan.width||h.height!==plan.height||resized.length>=b.length){skipped.push(path+': sem redução válida');continue;}
+          textureResizePlan(resized,2); // verifies static complete PNG output
+          files.set(path,resized);pixelsBefore+=plan.before;pixelsAfter+=plan.after;changes.push({path,before:[header.width,header.height],after:[h.width,h.height],inputBytes:b.length,outputBytes:resized.length});
+          onProgress('Texturas reduzidas: '+changes.length);
+        }catch(e){skipped.push(path+': '+e.message);}
+      }
+    }
+    return {changes,skipped:skipped.slice(0,40),pixelsBefore,pixelsAfter,scope:'Somente texturas quadradas de itens em pacotes gráficos simples e independentes. Estimativa RGBA, não FPS ou VRAM medidos.'};
+  }
+  function regionSummary(chunks,entities){
+    const regions=new Map(),get=(dim,x,z)=>{const rx=Math.floor(x/32),rz=Math.floor(z/32),key=[dim,rx,rz].join(',');if(!regions.has(key))regions.set(key,{dimension:dim,regionX:rx,regionZ:rz,chunks:0,actors:0});return regions.get(key);};
+    for(const c of chunks)get(c.dim,c.x,c.z).chunks++;
+    let located=0;for(const e of entities){const p=e.summary?.position,d=e.summary?.dimension;if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)||!Number.isInteger(d))continue;get(d,Math.floor(p[0]/16),Math.floor(p[2]/16)).actors++;located++;}
+    return {regions:[...regions.values()].sort((a,b)=>b.actors-a.actors||b.chunks-a.chunks).slice(0,30),located,observedActors:entities.length,scope:'Cobertura de chunks e atores com posição/dimensão reconhecidas em regiões de 32×32 chunks. Não é medição de lag nem contagem completa de entidades.'};
+  }
+  function comparePerformance(before,after){
+    const fields=['simulationDistance','activeTextureCount','activeRGBABytes','databaseBytes','databaseTables','particleFiles','animationFiles','texturePathConflicts'];
+    return Object.fromEntries(fields.map(k=>[k,{before:before?.[k]??null,after:after?.[k]??null}]));
+  }
+  function playerAttribute(root,name){
+    const a=root.Attributes;if(a?.type!==9)return null;
+    const matches=a.value.filter(t=>t.type===10&&t.value.Name?.type===8&&t.value.Name.value===name);
+    return matches.length===1?matches[0].value:null;
+  }
+
   function textureResizePlan(raw,factor){
     const t=textureHeader(u8(raw));if(!t||![2,4].includes(factor)||t.width>8192||t.height>8192||t.rgbaBytes>64*1048576||t.width%factor||t.height%factor||Math.min(t.width,t.height)/factor<16)fail('PNG ou dimensões incompatíveis com redução proporcional.');
     const b=u8(raw),v=view(b);let p=8,ended=false;
@@ -423,13 +472,14 @@ const Bridge = (() => {
     if(options.enablePack){if(options.isolatePack)fail('Escolha apenas uma alteração individual por cópia.');const id=String(options.enablePack).toLowerCase();if(!audit.activationCandidates.includes(id))fail('Pacote não elegível para ativação segura.');const p=audit.packs.find(p=>p.id===id);files.set('world_resource_packs.json',enc.encode(JSON.stringify([...audit.refs.resource,{pack_id:id,version:p.version}])));activated={id,name:p.name};warnings.push('Pacote '+p.name+' ativado na cópia; teste a compatibilidade no PS4.');}
     let reordered=null;
     if(options.reorderPack){if(options.enablePack||options.isolatePack||profile!=='original')fail('Use a alteração de ordem em uma cópia separada.');const id=String(options.reorderPack.id).toLowerCase(),direction=options.reorderPack.direction;files.set('world_resource_packs.json',enc.encode(JSON.stringify(reorderResource(audit,id,direction))));reordered={id,direction};}
+    const textures=options.optimizeTextures?await optimizeItemTextures(files,options.resizeTexture,onProgress):null;
     const bytes=zipStore(files,true);
     if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 384 MiB no formato atual; não poderá ser importada por esta versão.');
-    return {bytes,changes,recovery,isolated,activated,reordered,optimization,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
+    return {bytes,changes,recovery,isolated,activated,reordered,optimization,textures,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'3.3.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'3.4.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -518,12 +568,12 @@ const Bridge = (() => {
       if(r[k]?.type!==9)continue;
       items[k]=r[k].value.slice(0,100).map((item,i)=>({index:i,slot:item.value?.Slot?.value??i,name:item.value?.Name?.value??'(sem nome)',count:item.value?.Count?.value??null,damage:item.value?.tag?.value?.Damage?.value??null,enchantments:(item.value?.tag?.value?.ench?.value||[]).slice(0,32).map((e,j)=>({index:j,id:e.value?.id?.value??null,level:e.value?.lvl?.value??null}))}));
     }
-    return {name:get('identifier')||get('CustomName')||'',position:r.Pos?.type===9?r.Pos.value.map(t=>t.value):null,dimension:get('DimensionId')??get('Dimension')??null,level:get('PlayerLevel')??null,experienceProgress:get('PlayerLevelProgress')??null,items};
+    return {name:get('identifier')||get('CustomName')||'',position:r.Pos?.type===9?r.Pos.value.map(t=>t.value):null,dimension:get('DimensionId')??get('Dimension')??null,level:get('PlayerLevel')??null,experienceProgress:get('PlayerLevelProgress')??null,health:playerAttribute(r,'minecraft:health')?.Current?.value??null,hunger:playerAttribute(r,'minecraft:player.hunger')?.Current?.value??null,items};
   }
 
   // Conservative initial catalogue: simple stackable vanilla items, not a complete
   // registry or a guarantee of support by a particular console build.
-  const plainItems=Object.freeze('apple bread carrot potato beetroot cooked_beef cooked_chicken cooked_porkchop cooked_mutton cooked_rabbit wheat wheat_seeds beetroot_seeds pumpkin_seeds melon_seeds sugar paper book stick coal charcoal iron_ingot gold_ingot copper_ingot netherite_ingot diamond emerald lapis_lazuli redstone quartz amethyst_shard iron_nugget gold_nugget feather leather string bone flint clay_ball brick glowstone_dust glass_bottle egg snowball ender_pearl slime_ball honeycomb rabbit_hide rabbit_foot prismarine_shard prismarine_crystals nautilus_shell echo_shard'.split(' ').map(n=>Object.freeze({id:'minecraft:'+n,max:['egg','snowball','ender_pearl'].includes(n)?16:64})));
+  const plainItems=Object.freeze('apple bread carrot potato beetroot cooked_beef cooked_chicken cooked_porkchop cooked_mutton cooked_rabbit wheat wheat_seeds beetroot_seeds pumpkin_seeds melon_seeds sugar paper book stick coal charcoal iron_ingot gold_ingot copper_ingot netherite_ingot diamond emerald lapis_lazuli redstone quartz amethyst_shard iron_nugget gold_nugget feather leather string bone flint clay_ball brick glowstone_dust glass_bottle egg snowball ender_pearl slime_ball honeycomb rabbit_hide rabbit_foot prismarine_shard prismarine_crystals nautilus_shell echo_shard melon_slice sweet_berries glow_berries dried_kelp cookie pumpkin_pie baked_potato poisonous_potato golden_carrot golden_apple enchanted_golden_apple cocoa_beans fermented_spider_eye spider_eye gunpowder blaze_powder blaze_rod magma_cream ghast_tear nether_wart nether_star phantom_membrane shulker_shell turtle_scute ink_sac glow_ink_sac black_dye blue_dye brown_dye cyan_dye gray_dye green_dye light_blue_dye light_gray_dye lime_dye magenta_dye orange_dye pink_dye purple_dye red_dye white_dye yellow_dye'.split(' ').map(n=>Object.freeze({id:'minecraft:'+n,max:['egg','snowball','ender_pearl'].includes(n)?16:64})));
   const plainItemIndex=new Map(plainItems.map(x=>[x.id,x]));
   // Saved structure templates only; not arbitrary chunk/region extraction.
   async function savedStructures(input,onProgress=()=>{}){
@@ -599,6 +649,7 @@ const Bridge = (() => {
       if(!t||!types.includes(t.type)||!Number.isFinite(value)||value<min||value>max||([1,2,3].includes(t.type)&&!Number.isInteger(value)))fail('Campo NBT ausente, tipo ou valor inválido.');
       if(t.type===1)d.setInt8(t.offset,value);else if(t.type===2)d.setInt16(t.offset,value,true);else if(t.type===3)d.setInt32(t.offset,value,true);else if(t.type===5)d.setFloat32(t.offset,value,true);else d.setFloat64(t.offset,value,true);
     }
+    for(const [field,name] of [['health','minecraft:health'],['hunger','minecraft:player.hunger']])if(edits[field]!==undefined){const attr=playerAttribute(r,name),max=attr?.Max?.value;if(!attr||!Number.isFinite(max)||max<=0||max>1024)fail('Atributo de jogador não reconhecido: '+field);write(attr.Current,edits[field],[5,6],0,max);}
     if(edits.level!==undefined)write(r.PlayerLevel,edits.level,[3],0,10000);
     if(edits.progress!==undefined)write(r.PlayerLevelProgress,edits.progress,[5,6],0,1);
     if(edits.position!==undefined){if(!Array.isArray(edits.position)||edits.position.length!==3||r.Pos?.type!==9||r.Pos.value.length!==3)fail('Posição NBT não reconhecida.');edits.position.forEach((v,i)=>write(r.Pos.value[i],v,[5,6],i===1?-2048:-30000000,i===1?2048:30000000));}
@@ -777,6 +828,6 @@ const Bridge = (() => {
     return {bytes,sequence:seq,summary:v.summary,changedFile:wal.path.slice(s.root.length)};
   }
 
-  return {savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

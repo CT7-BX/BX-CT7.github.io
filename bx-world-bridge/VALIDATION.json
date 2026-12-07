@@ -1,20 +1,28 @@
 {
-  "version": "3.3.0",
-  "base": "3.2.0-classic",
+  "version": "3.4.0",
+  "base": "3.3.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "implemented": [
-    "adaptive optional chunk sizes",
-    "384 MiB input cap",
-    "saved structure export",
-    "official item reference link"
+    "conservative item PNG optimization",
+    "before/after estimates",
+    "proposed console profiles",
+    "region observations",
+    "expanded curated items",
+    "existing health/hunger attribute edits",
+    "dashboard",
+    "import preflight guidance",
+    "session errors"
   ],
   "pending": [
-    "full insertable registry",
-    "terrain renderer",
-    "structure import and arbitrary regions",
-    "automatic texture optimization",
-    "streaming GB maps"
+    "full terrain rendering",
+    "structure import",
+    "persistent addon storage",
+    "safe pack upgrades",
+    "arbitrary texture repair",
+    "GB streaming",
+    "free storage measurement",
+    "incremental backup"
   ],
   "limits": {
     "inputMiB": 384,

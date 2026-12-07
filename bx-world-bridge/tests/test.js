@@ -199,6 +199,19 @@ async function runBridgeTests(api, fs, folder) {
   const broken=new Map(dbMap);broken.delete('db/000009.ldb');await rejects(()=>api.scanCurrent(api.zipStore(broken)),'Tabela ativa ausente');
   const long=new Uint8Array(70000);long.fill(42);const journal=api.appendJournal(new Uint8Array(0),long);const reconstructed=[...api.journalRecords(journal)];check(reconstructed.length===1&&reconstructed[0].length===long.length&&reconstructed[0].every(x=>x===42),'Fragmented WAL round trip');
   }
+  {
+    const prof=await api.prepareCopy(perf,{performanceProfile:'fat'}),pv=api.openZip(await prof.bytes.arrayBuffer());
+    check(api.levelMeta(await pv.entries.get('level.dat').read()).meta.serverChunkTickRange===4,'Fat profile selects conservative simulation cap');
+    const rg=api.regionSummary([{dim:0,x:-1,z:0},{dim:0,x:0,z:0}],[{summary:{position:[-1,64,0],dimension:0}}]);
+    check(rg.regions.length===2&&rg.regions[0].regionX===-1&&rg.regions[0].actors===1,'Negative coordinates assigned to correct region');
+    check(api.comparePerformance({simulationDistance:8},{simulationDistance:4}).simulationDistance.after===4,'Performance comparison reports values');
+    check(api.itemCatalog('glow_ink_sac').length===1,'Expanded catalogue searchable');
+    const tagFloat=(n,v)=>{const b=Buffer.alloc(4);b.writeFloatLE(v);return Buffer.concat([Buffer.from([5]),str(n),b]);};
+    const attr=(name)=>Buffer.concat([Buffer.from([8]),str('Name'),str(name),tagFloat('Current',10),tagFloat('Max',20),Buffer.from([0])]);
+    const player=new Uint8Array(Buffer.concat([Buffer.from([10,0,0,9]),str('Attributes'),Buffer.from([10]),le(2),attr('minecraft:health'),attr('minecraft:player.hunger'),Buffer.from([0])]));
+    const changed=api.playerSummary(api.editPlayerRecord(player,{health:18,hunger:19}));check(changed.health===18&&changed.hunger===19,'Recognized health and hunger fields changed');
+    await rejects(()=>api.editPlayerRecord(player,{health:21}),'valor inválido');
+  }
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }
