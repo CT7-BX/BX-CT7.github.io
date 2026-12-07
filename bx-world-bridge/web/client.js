@@ -30,13 +30,14 @@ class BXClient {
       return new Uint8Array(await response.arrayBuffer());
     } catch(e) {if(e.name==='AbortError')throw new Error('Tempo limite ao consultar o PS4. Confira a rede e o aplicativo aberto.');throw e;} finally {clearTimeout(timer);}
   }
-  async prepare(input,model,fromBackup=false,isolateLegacySky=false,performanceProfile='original') {
+  async prepare(input,model,fromBackup=false,isolateLegacySky=false,performanceProfile='original',chunkMode=false) {
     this.progress({status:'preparing',message:'Lendo o modelo diretamente do PS4…'});
     const template=await this.request('template/'+encodeURIComponent(model),{timeout:180000});
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
     const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));
-    return {result,body:Bridge.zipStore(result.files,true)};
+    const files=chunkMode?new Map([...result.files].filter(([path])=>!path.startsWith('sce_sys/'))):result.files;
+    return {result,body:Bridge.zipStore(files,true)};
   }
   terminal(record){return ['complete','error','interrupted'].includes(record?.status);}
   checked(record) {
@@ -76,21 +77,21 @@ class BXClient {
     const size=options.chunkBytes,fp=options.fingerprint||await Bridge.archiveFingerprint(bytes);
     if(size!==4*1048576||!bytes.size||!/^[a-f0-9]{8}$/.test(fp))throw new Error('Protocolo de blocos incompatível.');
     const key=encodeURIComponent(model)+'/'+id+'/'+fp+'/'+bytes.size;
-    let offset=0,failures=0,started=Date.now();
+    let offset=0,failures=0,started=Date.now(),baseline=null,query=true;
     const getOffset=async()=>{const r=await this.request('transfer/'+key,{timeout:20000});if(!Number.isSafeInteger(r.confirmed)||r.confirmed<0||r.confirmed>bytes.size||(r.confirmed!==bytes.size&&r.confirmed%size))throw Error('Offset de confirmação inválido.');return r.confirmed;};
     while(true){
       try{
-        const next=await getOffset();
-        if(next<offset)throw Error('O console perdeu a confirmação anterior; confira o envio temporário.');
-        offset=next;if(offset===bytes.size)break;
+        if(query){const next=await getOffset();if(next<offset)throw Error('O console perdeu a confirmação anterior; confira o envio temporário.');offset=next;query=false;if(baseline===null){baseline=offset;started=Date.now();}}
+        if(offset===bytes.size)break;
         const block=bytes.slice(offset,Math.min(bytes.size,offset+size));
         const crc=Bridge.crc32(new Uint8Array(await block.arrayBuffer())).toString(16).padStart(8,'0');
         const ack=await this.request('chunk/'+key+'/'+offset+'/'+crc,{method:'POST',body:block,timeout:180000});
         if(ack.confirmed!==offset+block.size)throw Error('Bloco não confirmado integralmente.');
         offset=ack.confirmed;failures=0;
-        const elapsed=Math.max(0.1,(Date.now()-started)/1000),rate=offset/1048576/elapsed;
-        this.progress({status:'receiving',progress:Math.round(30*offset/bytes.size),message:'Confirmados '+Math.round(100*offset/bytes.size)+'% · '+(offset/1048576).toFixed(1)+' / '+(bytes.size/1048576).toFixed(1)+' MiB'});
+        const elapsed=Math.max(0.1,(Date.now()-started)/1000),rate=(offset-baseline)/1048576/elapsed,eta=rate>0?Math.ceil((bytes.size-offset)/1048576/rate):null;
+        this.progress({status:'receiving',progress:Math.round(30*offset/bytes.size),message:'Confirmados '+Math.round(100*offset/bytes.size)+'% · '+(offset/1048576).toFixed(1)+' / '+(bytes.size/1048576).toFixed(1)+' MiB · '+rate.toFixed(1)+' MiB/s'+(eta!==null?' · ~'+eta+' s restantes do envio':'')});
       }catch(e){
+        query=true;
         if(++failures>=5){const err=new Error('Envio por blocos interrompido: '+e.message+'. Selecione o mesmo mapa e perfil para retomar; não descarte se desejar continuar.');err.jobId=id;err.uncertain=true;throw err;}
         this.progress({status:'receiving',message:'Conexão instável; reconectando e consultando o último bloco confirmado ('+failures+'/5)…'});
         await this.delay(Math.min(8000,500*2**failures));
@@ -102,7 +103,8 @@ class BXClient {
     catch(e){if(e.record)throw e;try{return await this.resume(id);}catch(recovery){recovery.uncertain=true;recovery.jobId=id;throw recovery;}}
   }
   async install(model,id,bytes,options={}) {
-    const previous=await this.request('job/'+id);
+    let previous;
+    try{previous=await this.request('job/'+id);}catch(e){if(options.chunkBytes){e.uncertain=true;e.jobId=id;}throw e;}
     if(previous.found){
       if(this.terminal(previous))return this.checked(previous);
       return await this.resume(id);

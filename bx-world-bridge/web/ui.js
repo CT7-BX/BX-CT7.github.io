@@ -4,9 +4,9 @@ const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
 let isolationFile=null,isolationItems=[],isolationURL='';
-let report={tool:'BX World Bridge',version:'0.7.4',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.7.5',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
-try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||localStorage.getItem('bx-transfer-context')||'null');if(!lastJob&&lastContext?.transport==='chunk')lastJob=lastContext.id||'';}catch{}
+try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
 try{const p=JSON.parse(localStorage.getItem('bx-pair-v1')||'null');if(p&&/^[a-f0-9]{32}$/.test(p.credential))savedPair=p;}catch{}
 function savePair(value){
@@ -121,7 +121,7 @@ $('updates-check').addEventListener('click',async()=>{
     const controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
     const response=await fetch('https://api.github.com/repos/CT7-BX/BX-CT7.github.io/releases?per_page=100',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
     if(!response.ok)throw Error('GitHub indisponível: '+response.status);
-    const list=await response.json(),current=[0,7,4],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+    const list=await response.json(),current=[0,7,5],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
     if(!Array.isArray(list))throw Error('Resposta inválida.');
     const releases=list.flatMap(r=>{const m=/^bx-world-bridge-v(\d+)\.(\d+)\.(\d+)-experimental$/.exec(r?.tag_name||'');if(!m||r.draft||!/classic/i.test(r.name||'')||!r.assets?.some(a=>a.state==='uploaded'&&a.name==='BX-World-Bridge-'+m.slice(1).join('.')+'.pkg'))return [];return [m.slice(1).map(Number)];}).sort((a,b)=>compare(b,a));
     $('updates-result').textContent=!releases.length?'Nenhuma release Classic verificável na resposta.':compare(releases[0],current)>0?'Nova versão Classic '+releases[0].join('.')+' disponível. Abra o histórico de releases para baixar.':'Nenhuma versão Classic mais nova encontrada.';
@@ -135,10 +135,11 @@ async function importOne(input,name,fromBackup=false){
   const model=$('model').value;
   const isolateLegacySky=!!$('isolate-sky')?.checked&&!fromBackup;
   const profile=fromBackup?'original':($('performance-profile').value||'original');
-  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile);
   const chunkBytes=$('transfer-mode').value==='legacy'?0:(report.console?.chunkBytes||0);
+  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile,!!chunkBytes);
   const archiveCRC=chunkBytes?await Bridge.archiveFingerprint(packet.body):'';
-  const fingerprint=Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original')+':'+profile+(chunkBytes?':chunk:'+archiveCRC+':'+packet.body.size:'');
+  const fingerprint=chunkBytes?['chunk-v2',archiveCRC,packet.body.size,model,isolateLegacySky?'sky-safe':'original',profile].join(':'):Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original')+':'+profile;
+  if(lastContext?.transport==='chunk'&&['pending','uncertain'].includes(lastContext.status)&&lastContext.fingerprint!==fingerprint)throw Error('Há um envio anterior sem confirmação. Selecione o mesmo mapa, modelo e perfil, ou descarte o envio temporário explicitamente.');
   const recovery=lastContext?.fingerprint===fingerprint&&['pending','uncertain'].includes(lastContext.status);
   const job=recovery?lastContext.id:client.id();remember(job);
   lastContext={id:job,fingerprint,status:'pending',transport:chunkBytes?'chunk':'legacy'};
@@ -157,7 +158,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.7.4')throw new Error('Instale o PKG BX World Bridge 0.7.4 no PS4 para usar esta página.');
+    if(info.version!=='0.7.5')throw new Error('Instale o PKG BX World Bridge 0.7.5 no PS4 para usar esta página.');
     report.console=info;
     $('transfer-mode').disabled=!info.chunkBytes;
     $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';
@@ -270,7 +271,7 @@ $('discard-transfer').addEventListener('click',async()=>{
 });
 $('resume').addEventListener('click',async()=>{
   if(busy||!client||!lastJob)return;controls(true);
-  try{const result=await client.resume(lastJob);status('Gravação confirmada pelo console: '+result.saveId+'\nAbra o Minecraft para testar o mundo.');await lists();}catch(e){recordError(e);}finally{controls(false);}
+  try{const result=await client.resume(lastJob);if(lastContext?.id===lastJob){lastContext.status='complete';try{sessionStorage.setItem('bx-last-context',JSON.stringify(lastContext));if(lastContext.transport==='chunk')localStorage.removeItem('bx-transfer-context');}catch{}}status('Gravação confirmada pelo console: '+result.saveId+'\nAbra o Minecraft para testar o mundo.');await lists();}catch(e){recordError(e);}finally{controls(false);}
 });
 $('backup').addEventListener('click',async()=>{
   if(busy||!client||!models.length)return;controls(true);$('download-backup').hidden=true;

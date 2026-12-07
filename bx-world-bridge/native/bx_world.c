@@ -463,7 +463,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.7.4\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.7.5\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -526,9 +526,9 @@ static int transfer_route(web_request_t* req,web_response_t* res,const char* rou
     unsigned char* data=malloc(need);if(!data){answer=error_reply(res,"Memoria insuficiente para bloco.");goto done;}
     size_t got=0;while(got<need){size_t ask=need-got>65536?65536:need-got;int n=web_body_read(req,data+got,ask);if(n<=0||(size_t)n>ask)break;got+=(size_t)n;}
     uint32_t crc=(uint32_t)strtoul(crc_text,NULL,16);
-    if(got!=need||bx_transfer_crc(data,need)!=crc)answer=error_reply(res,"Bloco incompleto ou CRC incorreto; nenhum byte foi confirmado.");
+    if(got!=need)answer=error_reply(res,"Bloco incompleto; nenhum byte foi confirmado.");
     else if((r==1||bx_transfer_begin(bx_transfer_dir,id,model,fp,total,&t))&&bx_transfer_append(bx_transfer_dir,&t,offset,data,need,crc))answer=transfer_offset_reply(res,t.confirmed);
-    else answer=error_reply(res,"Falha ao gravar ou confirmar o bloco; confira o espaco e retome.");
+    else answer=error_reply(res,"Falha no CRC ou na gravacao do bloco; confira a rede e o espaco.");
     free(data);
 done:
     pthread_mutex_unlock(&bx_lock);return answer;
@@ -571,7 +571,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.7.4\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu,\"chunkBytes\":%u}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE,bx_transfer_dir[0]?BX_CHUNK_BYTES:0);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.7.5\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu,\"chunkBytes\":%u}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE,bx_transfer_dir[0]?BX_CHUNK_BYTES:0);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"fscheck")){
@@ -700,7 +700,7 @@ void bx_world_open(list_t* saves)
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.7.4 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.7.5 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }

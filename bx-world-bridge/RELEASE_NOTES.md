@@ -1,3 +1,7 @@
+# BX World Bridge 0.7.5 Classic — streamlined transfer engine
+
+Avoids redundant round trips and model metadata in chunk uploads, reports confirmed speed and upload ETA, and protects unresolved operations from accidental replacement. Keep legacy mode. PS4 physical test pending. Finish/discard any incomplete 0.7.4 transfer before upgrading.
+
 # BX World Bridge 0.7.4 Classic — Transfer Engine (experimental)
 
 Resumable 4 MiB uploads with block CRC32, persistent confirmed offsets, bounded retries, explicit staging discard and legacy fallback. Native journal tests and browser transport simulation. Physical PS4 and measured throughput pending.

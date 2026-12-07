@@ -1,10 +1,10 @@
 {
-  "version": "0.7.4",
-  "base": "0.7.3-classic",
+  "version": "0.7.5",
+  "base": "0.7.4-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "throughput": "not measured",
-  "transfer": "4 MiB blocks, persisted offsets, CRC32, legacy fallback",
+  "transfer": "4 MiB blocks, ACK-driven, resumable and classic modes",
   "limits": {
     "inputMiB": 256,
     "expandedMiB": 512
