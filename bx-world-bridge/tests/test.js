@@ -51,12 +51,14 @@ async function runBridgeTests(api, fs, folder) {
   const longFiles=new Map();for(const [k,e] of original.entries)longFiles.set(k,await e.read());longFiles.set(longPath,new Uint8Array(1));
   await rejects(()=>api.inspectMap(api.zipStore(longFiles)),'Caminho do mundo');
   const f=new Map();for(const [k,e] of original.entries)f.set(k,await e.read());
+  // The baseline deliberately contains a malformed behavior pack. Keep it in a separate negative case; the independent shader fixture must not contain it.
+  f.delete('behavior_packs/test/manifest.json');f.delete('world_behavior_packs.json');
   const id='95f774cf-4afa-73e7-a21a-72146307b1d2',module='900f3d8b-37b4-465f-8f56-941687e36c35',enc=new TextEncoder();
   const manifest={format_version:2,header:{name:'Synthetic legacy sky',uuid:id,version:[1,1,9]},modules:[{uuid:module,type:'resources',version:[1,1,9]}]};
   f.set('resource_packs/sky/manifest.json',enc.encode(JSON.stringify(manifest)));f.set('resource_packs/sky/shaders/glsl/sky.fragment',enc.encode('fixture'));f.set('resource_packs/sky/textures/environment/overworld_cubemap/cubemap_0.png',new Uint8Array(1));
   f.set('world_resource_packs.json',enc.encode(JSON.stringify([{pack_id:id,version:[1,1,9]}])));
   const sky=api.zipStore(f),audit=await api.inspectMap(sky);
-  check(audit.addons.candidates.length===1&&audit.addons.packs[0].missingCubemap.length===5,'Legacy sky and missing faces recognized');
+  check(audit.addons.candidates.length===1&&audit.addons.packs.find(p=>p.id===id)?.missingCubemap.length===5,'Legacy sky and missing faces recognized');
   const fixed=await api.inspect(sky,s,()=>{},{isolateLegacySky:true}),normal=await api.inspect(sky,s);
   check(JSON.parse(new TextDecoder().decode(fixed.files.get('world_resource_packs.json'))).length===0,'Opt-in isolates active legacy shader');
   check(fixed.files.has('resource_packs/sky/manifest.json')&&fixed.addons.disabled.length===1,'Pack files retained');
