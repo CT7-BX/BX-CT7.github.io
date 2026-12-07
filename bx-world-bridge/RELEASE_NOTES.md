@@ -1,3 +1,7 @@
+# BX World Bridge 0.7.2 Classic — diagnostics and texture utility
+
+Read-only LevelDB index block CRC32C diagnostics, standalone PNG reduction, on-demand Classic release lookup. Physical PS4 and browser canvas tests pending.
+
 # BX World Bridge 0.7.1 — Classic tools (experimental)
 
 Independent continuation from tested 0.6.0. Adds local world metadata editor, pack attachment, explicit metadata recovery, particle/animation diagnostics, transfer speed. No binary game patch or physical FPS tests.

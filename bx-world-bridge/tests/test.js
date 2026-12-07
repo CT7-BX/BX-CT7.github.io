@@ -95,6 +95,16 @@ async function runBridgeTests(api, fs, folder) {
   const old=new Map(f);old.set('level.dat_old',old.get('level.dat'));old.set('level.dat',new Uint8Array(12));
   const bad=api.zipStore(old);await rejects(()=>api.prepareCopy(bad),'level.dat');
   check((await api.prepareCopy(bad,{recoverMetadata:true})).recovery,'Explicit valid metadata recovery');
+  check(api.crc32c(new TextEncoder().encode('123456789'))===0xe3069283,'CRC32C reference vector');
+  const table=new Uint8Array(60),td=new DataView(table.buffer);
+  for(const at of [0,6]){table[at]=42;table[at+1]=0;const crc=api.crc32c(table.subarray(at,at+2));td.setUint32(at+2,(((crc>>>15)|(crc<<17))+0xa282ead8)>>>0,true);}
+  table.set([0,1,6,1],12);table.set([0x57,0xfb,0x80,0x8b,0x24,0x75,0x47,0xdb],52);
+  check(api.checkTable(table).ok,'Valid synthetic table footer and both block checksums');
+  table[0]^=1;check(!api.checkTable(table).ok,'Corrupt index block detected');
+  const pngTest=new Uint8Array(45);pngTest.set(png);new DataView(pngTest.buffer).setUint32(37,0x49454e44);
+  const plan=api.textureResizePlan(pngTest,2);
+  check(plan.width===512&&plan.height===4096&&plan.after===8*1048576,'Texture dimensions and memory estimate');
+  await rejects(()=>api.textureResizePlan(pngTest,3),'incompatíveis');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

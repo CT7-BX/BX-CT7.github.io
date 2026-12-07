@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.7.1',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.7.2',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
 let savedPair=null;
@@ -21,6 +21,8 @@ function pairControls(){
   $('test-model').disabled=busy||!client||!models.length;
   $('test-map').disabled=busy||!$('world').files.length;
   $('prepare-copy').disabled=busy||$('world').files.length!==1;
+  $('texture-opt').disabled=busy||!$('texture-input').files.length;
+  $('updates-check').disabled=busy;
   $('test-fs').disabled=busy||!client;
   $('forget-pair').disabled=busy;
   $('rename-pair').disabled=busy||!savedPair;
@@ -73,6 +75,34 @@ $('prepare-copy').addEventListener('click',async()=>{
     status('Cópia pronta; '+result.changes.length+' edições e '+result.addons.length+' complementos anexados. Baixe e selecione o novo mapa para importar. Nenhum save original foi alterado.'+(result.warnings.length?'\n'+result.warnings.join('\n'):''));
   }catch(e){recordError(e);}finally{controls(false);}
 });
+$('texture-input').addEventListener('change',()=>{$('texture-download').hidden=true;controls();});
+$('texture-opt').addEventListener('click',async()=>{
+  if(busy||!$('texture-input').files.length)return;controls(true);$('texture-download').hidden=true;let url;
+  try{
+    const f=$('texture-input').files[0];if(f.size>32*1048576)throw Error('PNG acima de 32 MiB.');
+    const bytes=new Uint8Array(await f.arrayBuffer()),plan=Bridge.textureResizePlan(bytes,Number($('texture-factor').value));
+    url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));const image=new Image();image.src=url;await image.decode();
+    if(image.naturalWidth!==plan.width*Number($('texture-factor').value)||image.naturalHeight!==plan.height*Number($('texture-factor').value))throw Error('Dimensões do PNG divergentes.');
+    const canvas=document.createElement('canvas');canvas.width=plan.width;canvas.height=plan.height;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas indisponível.');
+    ctx.imageSmoothingEnabled=false;ctx.drawImage(image,0,0,plan.width,plan.height);
+    const result=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Falha ao gerar PNG.')),'image/png'));
+    const out=await result.arrayBuffer();fileLink('texture-download',out,'BX-textura-'+plan.width+'x'+plan.height+'.png','image/png');
+    status('PNG '+plan.width+' × '+plan.height+' preparado. RGBA estimado: '+(plan.before/1048576).toFixed(2)+' → '+(plan.after/1048576).toFixed(2)+' MiB. Teste antes de substituir a textura.');
+  }catch(e){recordError(e);}finally{if(url)URL.revokeObjectURL(url);controls(false);}
+});
+$('updates-check').addEventListener('click',async()=>{
+  if(busy)return;controls(true);$('updates-result').textContent='Consultando releases Classic…';
+  let timer;
+  try{
+    const controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
+    const response=await fetch('https://api.github.com/repos/CT7-BX/BX-CT7.github.io/releases?per_page=100',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+    if(!response.ok)throw Error('GitHub indisponível: '+response.status);
+    const list=await response.json(),current=[0,7,2],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+    if(!Array.isArray(list))throw Error('Resposta inválida.');
+    const releases=list.flatMap(r=>{const m=/^bx-world-bridge-v(\d+)\.(\d+)\.(\d+)-experimental$/.exec(r?.tag_name||'');if(!m||r.draft||!/classic/i.test(r.name||'')||!r.assets?.some(a=>a.state==='uploaded'&&a.name==='BX-World-Bridge-'+m.slice(1).join('.')+'.pkg'))return [];return [m.slice(1).map(Number)];}).sort((a,b)=>compare(b,a));
+    $('updates-result').textContent=!releases.length?'Nenhuma release Classic verificável na resposta.':compare(releases[0],current)>0?'Nova versão Classic '+releases[0].join('.')+' disponível. Abra o histórico de releases para baixar.':'Nenhuma versão Classic mais nova encontrada.';
+  }catch(e){$('updates-result').textContent='Não foi possível consultar. Abra o histórico de releases manualmente.';}finally{clearTimeout(timer);controls(false);}
+});
 function recordError(error){
   report.lastError={message:error.message,jobId:error.jobId||lastJob,record:error.record||null};
   status(error.message+(error.record?.saveId?'\nIdentificação do novo save: '+error.record.saveId:''),true);
@@ -101,7 +131,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.7.1')throw new Error('Instale o PKG BX World Bridge 0.7.1 no PS4 para usar esta página.');
+    if(info.version!=='0.7.2')throw new Error('Instale o PKG BX World Bridge 0.7.2 no PS4 para usar esta página.');
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
@@ -157,7 +187,7 @@ $('test-map').addEventListener('click',async()=>{
         checks.push({file:file.name,ok:true,...info});
       }catch(e){bad++;checks.push({file:file.name,ok:false,error:e.message});}
     }
-    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas · '+x.addons.packs.length+' pacotes · '+x.addons.candidates.length+' shaders de céu isoláveis · '+x.performance.heavyCandidates.length+' pacotes pesados isoláveis · '+(x.performance.databaseBytes/1048576).toFixed(1)+' MiB de banco · '+x.performance.particleFiles+' arquivos de partículas · '+x.performance.animationFiles+' arquivos de animação · '+x.performance.texturePathConflicts+' caminhos de textura repetidos (inclui pacotes inativos) · '+(x.performance.activeRGBABytes/1048576).toFixed(1)+' MiB RGBA estimados · simulação '+(x.performance.simulationDistance??'desconhecida')+' chunks'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
+    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas · '+x.addons.packs.length+' pacotes · '+x.addons.candidates.length+' shaders de céu isoláveis · '+x.performance.heavyCandidates.length+' pacotes pesados isoláveis · '+(x.performance.databaseBytes/1048576).toFixed(1)+' MiB de banco · '+x.performance.tableChecks.passed+' índices LevelDB verificados · '+x.performance.tableChecks.suspect+' tabelas suspeitas ou não verificáveis · '+x.performance.particleFiles+' arquivos de partículas · '+x.performance.animationFiles+' arquivos de animação · '+x.performance.texturePathConflicts+' caminhos de textura repetidos (inclui pacotes inativos) · '+(x.performance.activeRGBABytes/1048576).toFixed(1)+' MiB RGBA estimados · simulação '+(x.performance.simulationDistance??'desconhecida')+' chunks'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
   }finally{controls(false);}
 });
 $('test-fs').addEventListener('click',async()=>{

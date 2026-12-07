@@ -1,4 +1,4 @@
-# BX World Bridge 0.7.1
+# BX World Bridge 0.7.2
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -64,7 +64,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.71. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.72. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 
@@ -77,22 +77,26 @@ GPL-3.0-or-later; os créditos e licenças da base e dependências são preserva
 
 Projeto independente, sem vínculo com Mojang, Microsoft ou Sony.
 
-A suíte 0.7.1 inclui casos determinísticos adicionais de profundidade, links simbólicos, cabeçalhos truncados, múltiplos candidatos e estruturas aleatórias, além de reconexão com credencial revogada. Os testes de host não substituem o console.
+A suíte 0.7.2 inclui casos determinísticos adicionais de profundidade, links simbólicos, cabeçalhos truncados, múltiplos candidatos e estruturas aleatórias, além de reconexão com credencial revogada. Os testes de host não substituem o console.
 
-Na versão 0.7.1, a consulta de atributos tenta lstat e, se indisponível, abre o arquivo sem seguir links simbólicos e verifica o descritor. A suíte força a alternativa em host (pareamento, busca de modelo e histórico). O diagnóstico inclui errno. A execução em PS4 continua pendente.
+Na versão 0.7.2, a consulta de atributos tenta lstat e, se indisponível, abre o arquivo sem seguir links simbólicos e verifica o descritor. A suíte força a alternativa em host (pareamento, busca de modelo e histórico). O diagnóstico inclui errno. A execução em PS4 continua pendente.
 
-## Revisão 0.7.1
+## Revisão 0.7.2
 
 Verificar mapas sem importar testa o ZIP, CRC, cabeçalho NBT, versão, manifesto, tabelas e limites de caminhos de maneira independente do modelo PS4. Não grava mundos. Testar armazenamento cria e remove apenas um arquivo temporário próprio, verificando escrita, leitura, descritor, consulta de atributos e diretório. Falhas de resposta após envio são tratadas como resultado incerto, consultando o recibo em vez de reenviar. Diagnóstico distingue falha de preparação de metadados de falha de validação do mapa. Referências: https://github.com/orbis-ports/orbis-compat e https://minecraft.wiki/w/Bedrock_Edition_level_format . Não garante compatibilidade de chunks, nem substitui teste em console.
 
-## 0.7.1 — diagnóstico de complementos
+## 0.7.2 — diagnóstico de complementos
 
 Analisa manifestos, UUIDs, versões, subpacks, dependências, scripts, shaders legados e faces ausentes de cubemap. O modo opcional de compatibilidade do céu retira referências ativas somente de shaders legados de recursos independentes, mantendo seus arquivos e os demais pacotes. Não modifica o original nem o LevelDB. Não converte GLSL para RenderDragon, não garante suporte de scripts ou pacotes de comportamento, e não baixa dependências ausentes. Referências: https://learn.microsoft.com/en-us/minecraft/creator/reference/content/manifestreference/packmanifestdocument e https://minecraft.wiki/w/Shaders .
 
-## Perfil de desempenho 0.7.1
+## Perfil de desempenho 0.7.2
 
 Diagnóstico de cabeçalhos PNG, estimativa RGBA, maiores texturas, tamanho do banco e tabelas. Original preserva dados; equilibrado isola shaders de céu independentes e limita simulação existente a 6; desempenho isola também recursos independentes com PNG de 16 MiB RGBA ou mais e limita simulação a 4. Não modifica LevelDB, não redimensiona atlas, não apaga entidades, não converte shaders. Cada importação cria um novo save; restauração ignora perfis. Ajustes de simulação afetam alcance de fazendas. Não é patch de executável nem benchmark em PS4. Referência: https://learn.microsoft.com/en-us/minecraft/creator/documents/simulationrenderdistanceguide .
 
-## 0.7.1 — classic continuation from 0.6.0
+## 0.7.2 — classic continuation from 0.6.0
 
 Prepare independent .mcworld copies: optional name, existing integer difficulty/game mode/spawn fields, manifest-checked .mcpack/.mcaddon/ZIP attachment with UUID/dependency checks; script packs rejected. Explicit fallback to valid level.dat_old only when primary NBT is invalid (may restore old settings). Count particle/animation definitions and repeated texture paths as diagnostics, not FPS measurements. Upload shows average rate. Existing backup/export/restore and job receipts retained. No chunk repair, inventory edits, code patch, texture resizing, range-resumable transport or console verification claimed. References: https://minecraft.wiki/w/Bedrock_Edition_level_format and https://learn.microsoft.com/en-us/minecraft/creator/reference/content/manifestreference/packmanifestdocument.
+
+## 0.7.2 Classic
+
+Adds read-only LevelDB footer and masked CRC32C checks of the two index blocks; failures are reported as suspect/non-verifiable, not repaired or automatically rejected. Adds standalone proportional nearest-neighbor PNG export (not atlas-safe, no automatic pack modification) and on-demand public release lookup. No inventory writer, byte-range resume, game binary patch, automatic installation or full chunk recovery. Sources: https://github.com/google/leveldb/blob/main/doc/table_format.md ; https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/imageSmoothingEnabled ; https://docs.github.com/en/rest/releases/releases .

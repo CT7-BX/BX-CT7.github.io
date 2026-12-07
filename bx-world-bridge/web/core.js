@@ -140,6 +140,27 @@ const Bridge = (() => {
     return {packs,issues:[...new Set(issues)],active,candidates,disabled:[],refs,uncertain};
   }
   function performanceProfile(value){return ['balanced','performance'].includes(value)?value:'original';}
+  const crcTableC=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0x82f63b78^(i>>>1):i>>>1;return i>>>0;});
+  function crc32c(bytes){let c=0xffffffff;for(const b of bytes)c=crcTableC[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
+  function checkTable(raw){
+    const b=u8(raw),end=b.length-48;
+    if(end<0||Array.from(b.slice(-8),x=>x.toString(16).padStart(2,'0')).join('')!=='57fb808b247547db')return {ok:false,reason:'footer inválido'};
+    let p=end;const handles=[];
+    function varint(){let n=0,m=1;for(let i=0;i<10&&p<end+40;i++){const x=b[p++];n+=(x&127)*m;if(!Number.isSafeInteger(n))throw Error('varint excede limite');if(!(x&128))return n;m*=128;}throw Error('varint incompleto');}
+    try{
+      for(let i=0;i<2;i++){const offset=varint(),size=varint();if(!size||offset>end||size>end-offset-5)throw Error('bloco fora da tabela');handles.push({offset,size});}
+      if(handles[0].offset+handles[0].size+5>handles[1].offset)throw Error('blocos sobrepostos ou fora de ordem');
+      for(const h of handles){const at=h.offset+h.size+1,crc=crc32c(b.subarray(h.offset,at)),masked=(((crc>>>15)|(crc<<17))+0xa282ead8)>>>0;if(view(b).getUint32(at,true)!==masked)throw Error('CRC32C de bloco de índice inválido');}
+      return {ok:true,blocks:2};
+    }catch(e){return {ok:false,reason:e.message};}
+  }
+  function textureResizePlan(raw,factor){
+    const t=textureHeader(u8(raw));if(!t||![2,4].includes(factor)||t.width>8192||t.height>8192||t.rgbaBytes>64*1048576||t.width%factor||t.height%factor||Math.min(t.width,t.height)/factor<16)fail('PNG ou dimensões incompatíveis com redução proporcional.');
+    const b=u8(raw),v=view(b);let p=8,ended=false;
+    while(p+12<=b.length){const len=v.getUint32(p),type=v.getUint32(p+4);if(len>b.length-p-12)fail('PNG incompleto.');if(type===0x6163544c)fail('PNG animado não suportado.');p+=12+len;if(type===0x49454e44){ended=true;break;}}
+    if(!ended||p!==b.length)fail('PNG sem final válido.');
+    return {width:t.width/factor,height:t.height/factor,before:t.rgbaBytes,after:t.rgbaBytes/(factor*factor)};
+  }
   function textureHeader(data){
     if(data.length<33)return null;
     const d=new DataView(data.buffer,data.byteOffset,data.byteLength);
@@ -154,7 +175,7 @@ const Bridge = (() => {
     const unknownActive=addons.active.some(r=>packs.filter(p=>p.kind===r.kind&&p.id===r.id&&JSON.stringify(p.version)===JSON.stringify(r.version)).length!==1);
     const deps=new Set(packs.flatMap(p=>p.dependencies.filter(d=>typeof d?.uuid==='string').map(d=>d.uuid.toLowerCase())));
     const heavyCandidates=addons.uncertain||unknownActive?[]:active.filter(p=>p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&!p.dependencies.length&&!deps.has(p.id)&&packs.filter(q=>q.id===p.id).length===1&&p.textureStats.maxTexture?.rgbaBytes>=16*1048576).map(p=>p.id);
-    return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,particleFiles:stats.particleFiles,animationFiles:stats.animationFiles,texturePathConflicts:stats.texturePathConflicts,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','LevelDB verificado por CRC e assinatura; não há análise interna dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
+    return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,tableChecks:stats.tableChecks,particleFiles:stats.particleFiles,animationFiles:stats.animationFiles,texturePathConflicts:stats.texturePathConflicts,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','CRC do ZIP, assinatura e checagem dos blocos de índice/metaíndice; não valida dados internos dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
   }
   function tuneSimulation(files,profile,report,warnings){
     const cap=profile==='performance'?4:profile==='balanced'?6:null;
@@ -168,9 +189,9 @@ const Bridge = (() => {
     warnings.push('Simulação reduzida de '+before+' para '+cap+' chunks na nova cópia. Pode alterar alcance de fazendas e entidades.');
   }
   async function scanWorld(world,root,wm,onProgress,options={},keepFiles=false) {
-    const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();const stats={packs:new Map(),databaseBytes:0,databaseTables:0,particleFiles:0,animationFiles:0,texturePathConflicts:0};const texturePaths=new Set();
+    const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();const stats={packs:new Map(),databaseBytes:0,databaseTables:0,tableChecks:{passed:0,suspect:0,examples:[]},particleFiles:0,animationFiles:0,texturePathConflicts:0};const texturePaths=new Set();
     onProgress('Verificando os dados do mundo…');
-    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}if(enc.encode(rel).length>180||rel.split('/').length>32)fail('Caminho do mundo acima do limite do PS4: '+rel);const data=await entry.read();checked++;expanded+=data.length;names.add(rel);if(rel.startsWith('db/'))stats.databaseBytes+=data.length;const folder=/^resource_packs\/[^/]+\//.exec(rel)?.[0]?.slice(0,-1);if(folder){const rp=rel.slice(folder.length+1);if(/^particles\/.*\.json$/i.test(rp))stats.particleFiles++;if(/^(animations|animation_controllers)\/.*\.json$/i.test(rp))stats.animationFiles++;if(/^textures\/.*\.png$/i.test(rp)){const key=rp.toLowerCase();if(texturePaths.has(key))stats.texturePathConflicts++;texturePaths.add(key);}}if(folder&&/\.png$/i.test(rel)&&!rel.endsWith('/pack_icon.png')){const tex=textureHeader(data);if(tex){let q=stats.packs.get(folder);if(!q){q={count:0,rgbaBytes:0,maxTexture:null,large:[]};stats.packs.set(folder,q);}q.count++;q.rgbaBytes+=tex.rgbaBytes;const item={path:rel,...tex};if(!q.maxTexture||tex.rgbaBytes>q.maxTexture.rgbaBytes)q.maxTexture=item;if(tex.rgbaBytes>=4*1048576){q.large.push(item);q.large.sort((a,b)=>b.rgbaBytes-a.rgbaBytes);if(q.large.length>10)q.large.pop();}}}if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);}if(keepFiles||rel==='db/CURRENT'||rel==='world_behavior_packs.json'||rel==='world_resource_packs.json')files.set(rel,data);if(checked%64===0)onProgress('Verificando '+checked+' arquivos…');}
+    for(const [path,entry] of world.entries){if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;const rel=path.slice(root.length);if(rel==='sce_sys'||rel.startsWith('sce_sys/')){if(options.fromConsoleBackup)continue;fail('O mapa de celular contém metadados de PS4 inesperados.');}if(enc.encode(rel).length>180||rel.split('/').length>32)fail('Caminho do mundo acima do limite do PS4: '+rel);const data=await entry.read();checked++;expanded+=data.length;names.add(rel);if(rel.startsWith('db/'))stats.databaseBytes+=data.length;const folder=/^resource_packs\/[^/]+\//.exec(rel)?.[0]?.slice(0,-1);if(folder){const rp=rel.slice(folder.length+1);if(/^particles\/.*\.json$/i.test(rp))stats.particleFiles++;if(/^(animations|animation_controllers)\/.*\.json$/i.test(rp))stats.animationFiles++;if(/^textures\/.*\.png$/i.test(rp)){const key=rp.toLowerCase();if(texturePaths.has(key))stats.texturePathConflicts++;texturePaths.add(key);}}if(folder&&/\.png$/i.test(rel)&&!rel.endsWith('/pack_icon.png')){const tex=textureHeader(data);if(tex){let q=stats.packs.get(folder);if(!q){q={count:0,rgbaBytes:0,maxTexture:null,large:[]};stats.packs.set(folder,q);}q.count++;q.rgbaBytes+=tex.rgbaBytes;const item={path:rel,...tex};if(!q.maxTexture||tex.rgbaBytes>q.maxTexture.rgbaBytes)q.maxTexture=item;if(tex.rgbaBytes>=4*1048576){q.large.push(item);q.large.sort((a,b)=>b.rgbaBytes-a.rgbaBytes);if(q.large.length>10)q.large.pop();}}}if(/^db\/.*\.(ldb|sst)$/.test(rel)){tables++;const tail=Array.from(data.slice(-8),x=>x.toString(16).padStart(2,'0')).join('');if(tail!=='57fb808b247547db')fail('Banco de dados com formato LevelDB não reconhecido: '+rel);const check=checkTable(data);if(check.ok)stats.tableChecks.passed++;else{stats.tableChecks.suspect++;if(stats.tableChecks.examples.length<20)stats.tableChecks.examples.push({path:rel,reason:check.reason});}}if(keepFiles||rel==='db/CURRENT'||rel==='world_behavior_packs.json'||rel==='world_resource_packs.json')files.set(rel,data);if(checked%64===0)onProgress('Verificando '+checked+' arquivos…');}
     const current=files.get('db/CURRENT');if(!current)fail('O mundo não contém db/CURRENT.');const manifest=dec.decode(current).trim();if(!/^MANIFEST-\d+$/.test(manifest)||!names.has('db/'+manifest))fail('O manifesto do banco de dados está ausente.');
     if(!tables)warnings.push('Mundo sem tabelas .ldb/.sst: os dados podem estar apenas no log. A estrutura interna do banco não foi validada.');
     for(const n of ['world_behavior_packs.json','world_resource_packs.json'])if(files.has(n)){let packs;try{packs=JSON.parse(dec.decode(files.get(n)));}catch{fail(n+' está danificado.');}if(!Array.isArray(packs))fail(n+' precisa conter uma lista.');if(packs.length)warnings.push('O mundo referencia complementos/texturas. Arquivos externos ou protegidos podem faltar no PS4.');}
@@ -310,7 +331,7 @@ const Bridge = (() => {
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'0.7.1',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'0.7.2',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -324,6 +345,6 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {crc32,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 
