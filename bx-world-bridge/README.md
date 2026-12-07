@@ -112,3 +112,7 @@ Comparative performance diagnostics: rank independently isolatable resource pack
 ## 0.7.5 Classic
 
 Only query confirmed offset when starting or recovering from a failed request. Use acknowledgement offsets during healthy transfers. Measure current-session acknowledged throughput and estimate remaining upload time. Remove redundant model metadata from chunk uploads (native creates its own). Preserve unresolved chunk context across browser restarts and prevent accidentally starting a different map. The chunk archive identity changed since 0.7.4; finish or explicitly discard older incomplete staging before upgrading. No measured PS4 throughput yet.
+
+## 0.9.0 Classic — Unified Update
+
+Native whole-archive CRC32 verification before creating the save; authenticated staging lookup and exact archive matching for resume from another browser; eight bounded retries; offline optimization profiles; conservative activation of independent resource packs; embedded texture-reference diagnostics; six existing NBT game rules; improved metadata recovery and download URL cleanup. No physical console or measured FPS/throughput verification. No automatic chunk repair, player inventory rewriting, game binary patch, larger archive limits or guaranteed support for scripted add-ons. CRC32 is accidental-corruption detection, not cryptographic authentication. Sources: https://minecraft.wiki/w/Bedrock_Edition_level_format ; https://github.com/Mojang/bedrock-schemas/blob/main/schemas/rp/textures/terrain_texture.schema.json .

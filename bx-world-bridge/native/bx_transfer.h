@@ -15,6 +15,7 @@ int bx_transfer_read(const char*,bx_transfer*);
 int bx_transfer_matches(const bx_transfer*,const char*,const char*,const char*,uint64_t);
 int bx_transfer_begin(const char*,const char*,const char*,const char*,uint64_t,bx_transfer*);
 int bx_transfer_append(const char*,bx_transfer*,uint64_t,const unsigned char*,size_t,uint32_t);
+int bx_transfer_verify(const char*,const bx_transfer*);
 int bx_transfer_move(const char*,const bx_transfer*,const char*);
 int bx_transfer_discard(const char*);
 #endif

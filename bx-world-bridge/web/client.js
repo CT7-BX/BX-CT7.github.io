@@ -73,6 +73,7 @@ class BXClient {
       xhr.send(bytes);
     });
   }
+  async staged(){return await this.request('transfer-status',{timeout:20000});}
   async uploadChunks(model,id,bytes,options){
     const size=options.chunkBytes,fp=options.fingerprint||await Bridge.archiveFingerprint(bytes);
     if(size!==4*1048576||!bytes.size||!/^[a-f0-9]{8}$/.test(fp))throw new Error('Protocolo de blocos incompatível.');
@@ -92,9 +93,9 @@ class BXClient {
         this.progress({status:'receiving',progress:Math.round(30*offset/bytes.size),message:'Confirmados '+Math.round(100*offset/bytes.size)+'% · '+(offset/1048576).toFixed(1)+' / '+(bytes.size/1048576).toFixed(1)+' MiB · '+rate.toFixed(1)+' MiB/s'+(eta!==null?' · ~'+eta+' s restantes do envio':'')});
       }catch(e){
         query=true;
-        if(++failures>=5){const err=new Error('Envio por blocos interrompido: '+e.message+'. Selecione o mesmo mapa e perfil para retomar; não descarte se desejar continuar.');err.jobId=id;err.uncertain=true;throw err;}
-        this.progress({status:'receiving',message:'Conexão instável; reconectando e consultando o último bloco confirmado ('+failures+'/5)…'});
-        await this.delay(Math.min(8000,500*2**failures));
+        if(++failures>=8){const err=new Error('Envio por blocos interrompido: '+e.message+'. Selecione o mesmo mapa e perfil para retomar; não descarte se desejar continuar.');err.jobId=id;err.uncertain=true;throw err;}
+        this.progress({status:'receiving',message:'Conexão instável; reconectando e consultando o último bloco confirmado ('+failures+'/8)…'});
+        await this.delay(Math.min(15000,500*2**failures));
       }
     }
     this.progress({status:'validating',progress:30,message:'Todos os blocos confirmados. Validando e instalando no PS4…'});

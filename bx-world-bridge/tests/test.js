@@ -113,6 +113,19 @@ async function runBridgeTests(api, fs, folder) {
   const missing=new Map(f);missing.set('world_resource_packs.json',enc.encode(JSON.stringify([{pack_id:id,version:[1,1,9]},{pack_id:addId,version:[1,0,0]}])));
   const missingZip=api.zipStore(missing);check((await api.inspectMap(missingZip)).performance.isolation.length===0,'Unknown active resource blocks isolation');
   await rejects(()=>api.prepareCopy(missingZip,{isolatePack:id}),'não elegível');
+  const ruleMap=new Map(f),rr=ruleMap.get('level.dat'),rk=enc.encode('keepinventory'),rb=new Uint8Array(rr.length+3+rk.length+1),rv=new DataView(rb.buffer);
+  rb.set(rr.subarray(0,-1));let rp=rr.length-1;rb[rp++]=1;rv.setUint16(rp,rk.length,true);rp+=2;rb.set(rk,rp);rp+=rk.length;rb[rp++]=0;rv.setUint32(4,rb.length-8,true);ruleMap.set('level.dat',rb);
+  const rules=await api.prepareCopy(api.zipStore(ruleMap),{edits:{rules:{keepinventory:'1'}},performanceProfile:'performance'}),rz2=api.openZip(await rules.bytes.arrayBuffer());
+  check(api.levelMeta(await rz2.entries.get('level.dat').read()).meta.keepinventory===1,'Existing boolean gamerule edited');
+  check(api.levelMeta(await rz2.entries.get('level.dat').read()).meta.serverChunkTickRange===4&&rules.optimization.disabled.length===1,'Offline performance profile applies');
+  await rejects(()=>api.prepareCopy(api.zipStore(ruleMap),{edits:{rules:{showcoordinates:1}}}),'Regra não reconhecida');
+  const dormant=new Map(f);dormant.set('resource_packs/new/manifest.json',enc.encode(JSON.stringify({format_version:2,header:{name:'Dormant',uuid:addId,version:[1,0,0]},modules:[{type:'resources',uuid:modId,version:[1,0,0]}]})));
+  const dormantZip=api.zipStore(dormant),activate=await api.prepareCopy(dormantZip,{enablePack:addId});
+  check(activate.activated.id===addId,'Independent inactive pack can be activated in copy');
+  const az=api.openZip(await activate.bytes.arrayBuffer());check(JSON.parse(new TextDecoder().decode(await az.entries.get('world_resource_packs.json').read())).length===2,'Activation preserves active stack');
+  await rejects(()=>api.prepareCopy(dormantZip,{enablePack:id}),'não elegível');
+  dormant.set('resource_packs/sky/textures/item_texture.json',enc.encode(JSON.stringify({texture_data:{missing:{textures:'textures/items/not_embedded'}}})));
+  check((await api.inspectMap(api.zipStore(dormant))).addons.textureReferences.unresolvedCount===1,'Texture registry reports unresolved embedded path without claiming missing vanilla');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

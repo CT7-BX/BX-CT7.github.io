@@ -126,7 +126,7 @@ const Bridge = (() => {
         const cubes=content.filter(n=>/^textures\/environment\/overworld_cubemap\/cubemap_[0-5]\.png$/i.test(n));
         const missing=cubes.length?[0,1,2,3,4,5].filter(i=>!cubes.some(n=>n.toLowerCase().endsWith('/cubemap_'+i+'.png'))):[];
         const enabled=active.some(r=>r.kind===kind&&r.id===id&&same(r.version,m.header.version));
-        const pack={folder,kind,id,name:String(m.header.name||folder),version:m.header.version,modules,modulesValid,dependenciesValid,dependencies:deps,enabled,legacy,sky,missingCubemap:missing};
+        const pack={folder,kind,id,name:String(m.header.name||folder),version:m.header.version,modules,modulesValid,dependenciesValid,dependencies:deps,enabled,legacy,sky,missingCubemap:missing,hasSubpacks:Array.isArray(m.subpacks)&&m.subpacks.length>0};
         packs.push(pack);
         if(enabled&&legacy)issues.push(pack.name+': shader GLSL/HLSL legado; compatibilidade RenderDragon não garantida.');
         if(enabled&&missing.length)issues.push(pack.name+': faces cubemap ausentes: '+missing.join(', '));
@@ -144,7 +144,22 @@ const Bridge = (() => {
     const dependencyIds=new Set(packs.flatMap(p=>p.dependencies.filter(d=>uuid(d?.uuid)).map(d=>d.uuid.toLowerCase())));
     const isolationCandidates=uncertain?[]:packs.filter(p=>p.enabled&&p.kind==='resource'&&p.modulesValid&&p.modules.every(t=>t==='resources')&&!dependencyIds.has(p.id)&&p.dependencies.length===0&&packs.filter(q=>q.id===p.id).length===1&&active.filter(r=>r.id===p.id).length===1).map(p=>p.id);
     const candidates=packs.filter(p=>isolationCandidates.includes(p.id)&&p.legacy&&p.sky).map(p=>p.id);
-    return {packs,issues:[...new Set(issues)],active,candidates,isolationCandidates,disabled:[],refs,uncertain};
+    const activationCandidates=uncertain?[]:packs.filter(p=>!p.enabled&&p.kind==='resource'&&p.modulesValid&&p.dependenciesValid&&p.modules.every(t=>t==='resources')&&!p.dependencies.length&&!p.hasSubpacks&&!p.legacy&&!p.missingCubemap.length&&packs.filter(q=>q.id===p.id).length===1&&!active.some(r=>r.id===p.id)).map(p=>p.id);
+    // A reference not in the embedded active stack may still resolve to vanilla or global packs.
+    const embedded=new Set();
+    for(const p of packs.filter(p=>p.enabled&&p.kind==='resource'))for(const n of names.filter(n=>n.startsWith(p.folder+'/'))){const rel=n.slice(p.folder.length+1);embedded.add(rel);embedded.add(rel.replace(/\.(png|tga|jpg|jpeg)$/i,''));}
+    const unresolved=[];let unresolvedCount=0,registryErrors=0;
+    for(const p of packs.filter(p=>p.enabled&&p.kind==='resource'))for(const file of ['textures/terrain_texture.json','textures/item_texture.json']){
+      try{
+        const value=await read(p.folder+'/'+file);if(value===null)continue;
+        if(!value.texture_data||typeof value.texture_data!=='object'||Array.isArray(value.texture_data))throw Error('texture_data inválido');
+        const paths=new Set();
+        function collect(v,depth=0){if(depth>5||paths.size>=20000)return;if(typeof v==='string'&&v.startsWith('textures/'))paths.add(v);else if(Array.isArray(v))for(const x of v)collect(x,depth+1);else if(v&&typeof v==='object'&&typeof v.path==='string')collect(v.path,depth+1);}
+        for(const x of Object.values(value.texture_data))collect(x?.textures);
+        for(const n of paths){if(embedded.has(n)||embedded.has(n.replace(/\.(png|tga|jpg|jpeg)$/i,'')))continue;unresolvedCount++;if(unresolved.length<30)unresolved.push({pack:p.name,path:n});}
+      }catch(e){registryErrors++;if(issues.length<100)issues.push(p.name+': registro de texturas não verificável ('+file+').');}
+    }
+    return {packs,issues:[...new Set(issues)],active,candidates,isolationCandidates,activationCandidates,textureReferences:{unresolvedCount,examples:unresolved,registryErrors,note:'Ausentes nos pacotes incorporados ativos; podem existir no jogo base, subpacks ou recursos globais.'},disabled:[],refs,uncertain};
   }
   function performanceProfile(value){return ['balanced','performance'].includes(value)?value:'original';}
   const crcTableC=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0x82f63b78^(i>>>1):i>>>1;return i>>>0;});
@@ -263,6 +278,8 @@ const Bridge = (() => {
       const next=new Uint8Array(raw);view(next).setInt32(tag.offset,value,true);if(levelMeta(next).meta[name]!==value)fail('Falha ao conferir '+name);
       changes.push({field:name,before:parsed.meta[name],after:value});raw=next;
     }
+    const rules=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
+    for(const key of rules){const input=edits.rules?.[key];if(input===undefined||input==='')continue;if(![0,1,'0','1'].includes(input))fail('Regra inválida: '+key);const value=Number(input);parsed=levelMeta(raw);const tag=parsed.offsets[key];if(!tag||tag.type!==1||![0,1].includes(parsed.meta[key]))fail('Regra não reconhecida neste mapa: '+key);const next=new Uint8Array(raw);view(next).setInt8(tag.offset,value);if(levelMeta(next).meta[key]!==value)fail('Falha ao conferir '+key);changes.push({field:key,before:parsed.meta[key],after:value});raw=next;}
     files.set('level.dat',raw);return changes;
   }
   function archiveFromMap(files){
@@ -318,17 +335,28 @@ const Bridge = (() => {
     return {additions,warnings};
   }
   async function prepareCopy(input,options={},onProgress=()=>{}){
-    const world=openZip(input),root=worldRoot(world),key=root+'level.dat',entry=world.entries.get(key),original=await entry.read();
-    let wm,recovery=false;try{wm=levelMeta(original);}catch(e){
+    const world=openZip(input),root=worldRoot(world),key=root+'level.dat',entry=world.entries.get(key);
+    let wm,recovery=false;try{wm=levelMeta(await entry.read());version(wm.meta);}catch(e){
       if(!options.recoverMetadata)throw e;const old=world.entries.get(root+'level.dat_old');
       if(!old)fail('Não existe level.dat_old válido para tentar recuperação.');
       const data=await old.read();wm=levelMeta(data);version(wm.meta);
       world.entries.set(key,{size:data.length,read:async()=>data});recovery=true;
     }
     const v=version(wm.meta);
-    const {files,warnings}=await scanWorld(world,root,wm,onProgress,{},true);
+    const {files,warnings,stats}=await scanWorld(world,root,wm,onProgress,{},true);
     if(recovery)warnings.push('Recuperação experimental: level.dat_old utilizado; pode restaurar configurações antigas. O banco não foi modificado.');
     const changes=editWorld(files,options.edits||{});
+    const profile=performanceProfile(options.performanceProfile);
+    let optimization=null;
+    if(profile!=='original'){
+      if(options.isolatePack||options.enablePack)fail('Use a otimização em uma cópia separada da alteração individual de pacotes.');
+      const prior=await auditPacks(archiveFromMap(files),''),perf=performanceReport(stats,prior,wm),ids=new Set(prior.candidates);
+      if(profile==='performance')for(const id of perf.heavyCandidates)ids.add(id);
+      if(ids.size)files.set('world_resource_packs.json',enc.encode(JSON.stringify(prior.refs.resource.filter(r=>!ids.has(String(r.pack_id).toLowerCase())))));
+      optimization={profile,disabled:prior.packs.filter(p=>ids.has(p.id)).map(p=>p.name)};
+      tuneSimulation(files,profile,optimization,warnings);
+      if(optimization.disabled.length)warnings.push('Pacotes isolados na cópia otimizada: '+optimization.disabled.join(', '));
+    }
     const addon=options.addons?.length?await appendPacks(files,options.addons,v):{additions:[],warnings:[]};
     warnings.push(...addon.warnings);
     const audit=await auditPacks(archiveFromMap(files),'');
@@ -341,13 +369,15 @@ const Bridge = (() => {
       files.set('world_resource_packs.json',enc.encode(JSON.stringify(after)));isolated={id,name:pack.name};
       warnings.push('Pacote '+pack.name+' desativado apenas na cópia. Arquivos preservados; efeitos visuais podem mudar.');
     }
+    let activated=null;
+    if(options.enablePack){if(options.isolatePack)fail('Escolha apenas uma alteração individual por cópia.');const id=String(options.enablePack).toLowerCase();if(!audit.activationCandidates.includes(id))fail('Pacote não elegível para ativação segura.');const p=audit.packs.find(p=>p.id===id);files.set('world_resource_packs.json',enc.encode(JSON.stringify([...audit.refs.resource,{pack_id:id,version:p.version}])));activated={id,name:p.name};warnings.push('Pacote '+p.name+' ativado na cópia; teste a compatibilidade no PS4.');}
     const bytes=zipStore(files,true);
     if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 256 MiB no formato atual; não poderá ser importada por esta versão.');
-    return {bytes,changes,recovery,isolated,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
+    return {bytes,changes,recovery,isolated,activated,optimization,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'0.7.5',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'0.9.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {

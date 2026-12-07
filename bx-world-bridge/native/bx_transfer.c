@@ -70,6 +70,16 @@ int bx_transfer_append(const char* root,bx_transfer* t,uint64_t offset,const uns
     if(!ok)return 0;
     bx_transfer next=*t;next.confirmed+=n;if(!store(root,&next))return 0;*t=next;return 1;
 }
+int bx_transfer_verify(const char* root,const bx_transfer* t){
+    char part[320];if(!valid(t)||t->confirmed!=t->total||!path(part,sizeof(part),root,"upload.part"))return 0;
+    int fd=open(part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);if(fd<0)return 0;
+    struct stat st;int ok=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&lseek(fd,0,SEEK_END)==(off_t)t->total&&lseek(fd,0,SEEK_SET)==0;
+    uint32_t table[256];for(unsigned i=0;i<256;i++){uint32_t c=i;for(int j=0;j<8;j++)c=(c>>1)^((c&1)?0xedb88320u:0);table[i]=c;}
+    unsigned char b[16384];uint64_t got=0;uint32_t crc=0xffffffffu;
+    while(ok&&got<t->total){size_t n=t->total-got>sizeof(b)?sizeof(b):(size_t)(t->total-got);if(!get(fd,b,n)){ok=0;break;}for(size_t i=0;i<n;i++)crc=table[(crc^b[i])&255]^(crc>>8);got+=n;}
+    if(close(fd))ok=0;
+    char actual[9];snprintf(actual,sizeof(actual),"%08x",(unsigned)(crc^0xffffffffu));return ok&&got==t->total&&!strcmp(actual,t->fingerprint);
+}
 int bx_transfer_move(const char* root,const bx_transfer* t,const char* target){
     char part[320],meta[320];struct stat st;
     if(!valid(t)||t->confirmed!=t->total||!path(part,sizeof(part),root,"upload.part")||!path(meta,sizeof(meta),root,"upload.state")||bx_file_stat(part,&st)||!S_ISREG(st.st_mode)||(uint64_t)st.st_size!=t->total)return 0;

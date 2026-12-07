@@ -22,6 +22,8 @@ int main(int argc,char** argv){
     assert(!bx_transfer_move(root,&t,dest));
     assert(bx_transfer_append(root,&t,n,(const unsigned char*)"end",3,bx_transfer_crc((const unsigned char*)"end",3)));
     assert(bx_transfer_read(root,&t)==1&&t.confirmed==n+3);
+    assert(!bx_transfer_verify(root,&t));
+    unsigned char* complete=malloc(n+3);assert(complete);memcpy(complete,block,n);memcpy(complete+n,"end",3);snprintf(t.fingerprint,sizeof(t.fingerprint),"%08x",(unsigned)bx_transfer_crc(complete,n+3));free(complete);assert(bx_transfer_verify(root,&t));
     assert(bx_transfer_move(root,&t,dest));assert(bx_transfer_read(root,&t)==0);
     f=fopen(dest,"rb");assert(f);assert(!fseek(f,(long)n,SEEK_SET));char tail[4]={0};assert(fread(tail,1,3,f)==3&&!strcmp(tail,"end"));assert(!fclose(f));
     assert(bx_transfer_begin(root,id,model,fp,3,&t));assert(bx_transfer_discard(root));assert(bx_transfer_read(root,&t)==0);

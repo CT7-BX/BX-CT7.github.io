@@ -1,3 +1,10 @@
+# BX World Bridge 0.9.0 Classic — Unified Update (experimental)
+
+- Whole archive checksum prior to save creation; authenticated staged upload lookup, matching archive resume, eight retry attempts.
+- Offline performance profiles, safe independent resource pack activation, texture registry audit.
+- Six existing gamerules; explicit metadata backup recovery; browser download cleanup.
+- Existing 256 MiB input and 512 MiB expanded limits; console and performance measurements pending.
+
 # BX World Bridge 0.7.5 Classic — streamlined transfer engine
 
 Avoids redundant round trips and model metadata in chunk uploads, reports confirmed speed and upload ETA, and protects unresolved operations from accidental replacement. Keep legacy mode. PS4 physical test pending. Finish/discard any incomplete 0.7.4 transfer before upgrading.
