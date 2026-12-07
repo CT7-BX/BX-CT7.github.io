@@ -2,7 +2,7 @@
 'use strict';
 const Bridge = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder('utf-8', {fatal:true});
-  const LIMIT = 512 * 1024 * 1024, FILE_LIMIT = 256 * 1024 * 1024;
+  const LIMIT = 512 * 1024 * 1024, FILE_LIMIT = 320 * 1024 * 1024;
   const fail = message => { throw new Error(message); };
   const u8 = value => value instanceof Uint8Array ? value : new Uint8Array(value);
   const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -30,7 +30,7 @@ const Bridge = (() => {
     if(p!==expected)fail('ZIP incompleto após descompactar.'); return out;
   }
   function openZip(input) {
-    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 256 MiB nesta versão.');
+    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 320 MiB nesta versão.');
     if(bytes.length<22)fail('Arquivo inválido: selecione um .mcworld ou ZIP.');
     let end=-1;
     for(let p=bytes.length-22;p>=Math.max(0,bytes.length-65557);p--)if(d.getUint32(p,true)===0x06054b50 && p+22+d.getUint16(p+20,true)===bytes.length){end=p;break;}
@@ -334,6 +334,35 @@ const Bridge = (() => {
     }
     return {additions,warnings};
   }
+  function reorderResource(audit,id,direction){
+    if(!['up','down'].includes(direction)||!audit.isolationCandidates.includes(id))fail('Pacote não elegível para alterar a ordem.');
+    const refs=audit.refs.resource.slice(),at=refs.findIndex(r=>String(r.pack_id).toLowerCase()===id),target=at+(direction==='up'?-1:1);
+    if(target<0||target>=refs.length)fail('Pacote já está no limite da ordem.');
+    const other=String(refs[target].pack_id).toLowerCase();
+    if(!audit.isolationCandidates.includes(other))fail('Não é seguro mover sobre um pacote com dependências ou dados não reconhecidos.');
+    [refs[at],refs[target]]=[refs[target],refs[at]];return refs;
+  }
+  async function inspectRecovery(input,onProgress=()=>{}){
+    const zip=openZip(input),root=worldRoot(zip),results=[];let count=0,bytes=0,bad=0;
+    for(const [path,entry] of zip.entries){
+      if(!path.startsWith(root)||path.endsWith('/')||ignored(path))continue;
+      const rel=path.slice(root.length);count++;bytes+=entry.size;
+      try{
+        const data=await entry.read();
+        if(rel==='level.dat'||rel==='level.dat_old'){const m=levelMeta(data);version(m.meta);results.push({file:rel,status:'valid-metadata'});}
+        else if(/^db\/.*\.(ldb|sst)$/.test(rel)){const info=checkTable(data);if(!info.ok){bad++;if(results.length<100)results.push({file:rel,status:'suspect',reason:info.reason});}}
+      }catch(e){bad++;if(results.length<100)results.push({file:rel,status:'invalid',reason:e.message});}
+      if(count%64===0)onProgress('Analisando '+count+' arquivos…');
+    }
+    const curr=zip.entries.get(root+'db/CURRENT');
+    try{if(!curr)throw Error('CURRENT ausente');const m=dec.decode(await curr.read()).trim();if(!/^MANIFEST-\d+$/.test(m)||!zip.entries.has(root+'db/'+m))throw Error('Manifesto ausente ou inválido');}
+    catch(e){bad++;results.push({file:'db/CURRENT',status:'invalid',reason:e.message});}
+    return {count,bytes,bad,results,scope:'CRC ZIP, metadados e blocos de índice LevelDB. Não verifica registros internos de chunks ou jogadores.'};
+  }
+  function worldSearch(models,query){
+    const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    const q=norm(query).trim();return models.filter(m=>!q||norm(m.name).includes(q)||norm(m.saveId||m.id).includes(q));
+  }
   async function prepareCopy(input,options={},onProgress=()=>{}){
     const world=openZip(input),root=worldRoot(world),key=root+'level.dat',entry=world.entries.get(key);
     let wm,recovery=false;try{wm=levelMeta(await entry.read());version(wm.meta);}catch(e){
@@ -371,13 +400,15 @@ const Bridge = (() => {
     }
     let activated=null;
     if(options.enablePack){if(options.isolatePack)fail('Escolha apenas uma alteração individual por cópia.');const id=String(options.enablePack).toLowerCase();if(!audit.activationCandidates.includes(id))fail('Pacote não elegível para ativação segura.');const p=audit.packs.find(p=>p.id===id);files.set('world_resource_packs.json',enc.encode(JSON.stringify([...audit.refs.resource,{pack_id:id,version:p.version}])));activated={id,name:p.name};warnings.push('Pacote '+p.name+' ativado na cópia; teste a compatibilidade no PS4.');}
+    let reordered=null;
+    if(options.reorderPack){if(options.enablePack||options.isolatePack||profile!=='original')fail('Use a alteração de ordem em uma cópia separada.');const id=String(options.reorderPack.id).toLowerCase(),direction=options.reorderPack.direction;files.set('world_resource_packs.json',enc.encode(JSON.stringify(reorderResource(audit,id,direction))));reordered={id,direction};}
     const bytes=zipStore(files,true);
-    if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 256 MiB no formato atual; não poderá ser importada por esta versão.');
-    return {bytes,changes,recovery,isolated,activated,optimization,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
+    if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 320 MiB no formato atual; não poderá ser importada por esta versão.');
+    return {bytes,changes,recovery,isolated,activated,reordered,optimization,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'0.9.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'1.0.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -391,6 +422,6 @@ const Bridge = (() => {
     }
     return zipStore(files);
   }
-  return {crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

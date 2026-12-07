@@ -27,7 +27,7 @@ async function runBridgeTests(api, fs, folder) {
   await rejects(async()=>api.inspect(await read('two-worlds.mcworld'),s),'único mundo');
   await rejects(async()=>api.inspect(await read('bad-crc.mcworld'),s),'integridade');
   check(api.crc32(new TextEncoder().encode('123456789'))===0xcbf43926,'Known CRC32 vector');
-  check(api.limits.input===256*1048576&&api.limits.expanded===512*1048576,'New archive limits');
+  check(api.limits.input===320*1048576&&api.limits.expanded===512*1048576,'New archive limits');
   {
     const files=new Map([['large.bin',new Uint8Array(70*1048576)]]);
     files.get('large.bin')[70*1048576-1]=42;
@@ -126,6 +126,11 @@ async function runBridgeTests(api, fs, folder) {
   await rejects(()=>api.prepareCopy(dormantZip,{enablePack:id}),'não elegível');
   dormant.set('resource_packs/sky/textures/item_texture.json',enc.encode(JSON.stringify({texture_data:{missing:{textures:'textures/items/not_embedded'}}})));
   check((await api.inspectMap(api.zipStore(dormant))).addons.textureReferences.unresolvedCount===1,'Texture registry reports unresolved embedded path without claiming missing vanilla');
+  check(api.worldSearch([{name:'Mundo São Paulo',id:'x'},{name:'Outro',id:'y'}],'sao').length===1,'Accent-insensitive world filtering');
+  const rrAudit=await api.auditPacks(api.openZip(await activate.bytes.arrayBuffer()),'');
+  const rrResult=api.reorderResource(rrAudit,addId,'up');check(rrResult[0].pack_id===addId,'Move independent pack ahead of independent neighbor');
+  await rejects(()=>api.reorderResource(rrAudit,id,'up'),'limite');
+  const recovery=await api.inspectRecovery(perf);check(recovery.count>0&&recovery.results.some(r=>r.file==='level.dat'&&r.status==='valid-metadata'),'Recovery report inspects metadata without editing database');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

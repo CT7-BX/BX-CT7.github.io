@@ -1,3 +1,11 @@
+# BX World Bridge 1.0.0 Classic — Ultimate (experimental)
+
+- Experimental 320 MiB input/backup limit, still 512 MiB expanded.
+- Pause at acknowledged block, transfer metrics and existing resumable transport.
+- World search and duplication, optional donor backup, backup size summary.
+- Temporary add-on library, independent pack priority changes, read-only integrity report.
+- GitHub release lookup CSP fix. Tests and physical PS4 validation required.
+
 # BX World Bridge 0.9.0 Classic — Unified Update (experimental)
 
 - Whole archive checksum prior to save creation; authenticated staged upload lookup, matching archive resume, eight retry attempts.
