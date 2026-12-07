@@ -7,6 +7,9 @@
 <style>
 body{margin:0;background:#171318;color:#f7edf2;font:1rem/1.55 system-ui,sans-serif}
 main{max-width:52rem;margin:auto;padding:1rem}
+nav ul{padding-left:1.25rem}
+nav li{display:inline-block;margin:.2rem .75rem .2rem 0}
+:focus{outline:2px solid #ffb3ce;outline-offset:3px}
 section{background:#261d26;border:1px solid #573649;border-radius:.6rem;margin:1rem 0;padding:1rem}
 h2{font-size:1.15rem;margin:0 0 .6rem}
 a{color:#ffb3ce}button,input,select,textarea{font:inherit;margin:.25rem 0;padding:.35rem;max-width:95%}
@@ -15,8 +18,17 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
 </head>
 <body><main>
 <h1>Central informativa BX-HEN</h1>
+<nav aria-label="Seções da central"><ul>
+<li><a href="#sistema">Sistema</a></li>
+<li><a href="#diagnosticos">Diagnósticos</a></li>
+<li><a href="#aplicativos">Aplicativos</a></li>
+<li><a href="#saves">Saves</a></li>
+<li><a href="#bugs">Bugs</a></li>
+<li><a href="#atualizacoes">Atualizações e créditos</a></li>
+</ul></nav>
+<p id="connection-status" role="status">O estado da rede pode ser consultado abaixo.</p>
 <noscript>Ative o JavaScript para executar os diagnósticos. Os guias e links continuam disponíveis.</noscript>
-<section><h2>Versão do sistema</h2>
+<section id="sistema"><h2>Versão do sistema</h2>
 <label for="firmware">Firmware informado pelo navegador ou digitado manualmente</label><br>
 <input id="firmware" placeholder="14.04"><button id="recognize" type="button">Identificar</button>
 <p id="firmware-result" role="status">Confira em Configurações → Sistema → Informações do sistema.</p></section>
@@ -27,18 +39,18 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
 <tr><td>14.04</td><td>Rótulo informativo</td><td>Regra desta central</td></tr>
 <tr><td>Outras</td><td>Sem classificação</td><td><a href="https://manuals.playstation.net/document/pt/ps4/settings/systeminfo.html">Informações do sistema PS4</a></td></tr>
 </tbody></table><p>A tabela descreve apenas a identificação na central.</p></section>
-<section><h2>Desempenho do navegador</h2><button id="speed" type="button">Medir carregamento</button><p id="speed-result" role="status"></p></section>
+<section id="diagnosticos"><h2>Desempenho do navegador</h2><button id="speed" type="button">Medir carregamento</button><p id="speed-result" role="status"></p></section>
 <section><h2>Integridade dos arquivos estáticos</h2>
 <label for="digest">SHA-256 esperado de index.html, obtido de uma cópia confiável</label><br>
 <input id="digest" maxlength="64"><button id="integrity" type="button">Conferir</button><p id="integrity-result" role="status"></p></section>
 <section><h2>Erros de JavaScript</h2><p>Contagem local nesta página, reiniciada ao recarregar.</p><p id="errors" role="status">0 erros capturados</p></section>
 <section><h2>Diagnóstico de cache</h2><button id="cache" type="button">Consultar estado</button><p id="cache-result" role="status"></p></section>
 <section><h2>Conectividade</h2><button id="network" type="button">Testar servidor desta página</button><p id="network-result" role="status"></p></section>
-<section><h2>Catálogo de homebrews</h2>
+<section id="aplicativos"><h2>Catálogo de homebrews</h2>
 <ul><li><a href="https://github.com/libretro/RetroArch/releases">RetroArch</a> · interface para núcleos de emulação</li>
 <li><a href="https://www.scummvm.org/downloads/">ScummVM</a> · interpretador de jogos de aventura</li></ul>
 <p>Confira as plataformas na página de cada projeto.</p></section>
-<section><h2>Backup de saves</h2>
+<section id="saves"><h2>Backup de saves</h2>
 <p>Para copiar saves, abra Configurações → Gerenciamento de dados salvos do aplicativo → Dados salvos no armazenamento do sistema → Copiar para dispositivo de armazenamento USB. Confira os jogos e as datas na unidade após a cópia.</p>
 <p><a href="https://www.playstation.com/en-us/support/hardware/ps4-back-up-and-restore-with-external-storage/">Guia oficial de backup e restauração</a>. A restauração completa apaga os dados atuais do console.</p></section>
 <section><h2>Versões de apps</h2>
@@ -47,14 +59,18 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
 <section><h2>Diagnóstico de controles</h2>
 <p>Pressione um botão no controle e depois consulte o estado.</p>
 <button id="controls" type="button">Ler controles</button><p id="controls-result" role="status"></p></section>
-<section><h2>Relatório de bugs</h2>
+<section id="bugs"><h2>Relatório de bugs</h2>
 <p>Descreva os passos, o resultado esperado e o que aconteceu. Revise o texto antes de publicar e remova dados pessoais.</p>
 <label for="report">Rascunho local</label><br><textarea id="report"></textarea><br>
 <button id="report-button" type="button">Inserir modelo</button>
+<button id="report-select" type="button">Selecionar texto para copiar</button>
+<p id="report-result" role="status"></p>
 <a href="https://github.com/CT7-BX/BX-CT7.github.io/issues/new">Abrir formulário do GitHub</a></section>
-<section><h2>Histórico de atualizações do BX-HEN</h2>
-<ul><li>Central informativa · diagnóstico local, fontes e orientação de backup.</li><li>BX-HEN 0.2 · painel com catálogo e histórico de testes.</li></ul>
-<a href="https://github.com/CT7-BX/BX-CT7.github.io/commits/main/">Histórico de commits do projeto</a></section>
+<section id="atualizacoes"><h2>Histórico de atualizações do BX-HEN</h2>
+<ul><li>Navegação por seção, indicador de rede e seleção do relatório para copiar.</li><li>Central informativa · diagnóstico local, fontes e orientação de backup.</li><li>BX-HEN 0.2 · painel com catálogo e histórico de testes.</li></ul>
+<a href="https://github.com/CT7-BX/BX-CT7.github.io/commits/main/">Histórico de commits do projeto</a>
+<h3>Créditos e fontes</h3>
+<p>BX-HEN é mantido por <a href="https://github.com/CT7-BX/BX-CT7.github.io">CT7-BX</a>. As notas de firmware e as orientações de backup vêm do suporte PlayStation. As versões de aplicativos vêm dos repositórios dos mantenedores.</p></section>
 </main>
 <script>
 (function () {
@@ -62,6 +78,18 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
   function element(id) { return document.getElementById(id); }
   function show(id, message) { element(id).textContent = message; }
   function bind(id, handler) { element(id).onclick = handler; }
+  function showConnection() {
+    var message = 'Indicador de rede indisponível neste navegador.';
+    if (navigator.onLine === false) {
+      message = 'O navegador indica que está offline.';
+    } else if (navigator.onLine === true) {
+      message = 'O navegador indica que está online. Use o teste de conectividade para verificar a resposta do servidor.';
+    }
+    show('connection-status', message);
+  }
+  window.addEventListener('online', showConnection, false);
+  window.addEventListener('offline', showConnection, false);
+  showConnection();
   function request(url, type, callback) {
     var xhr = new XMLHttpRequest();
     var completed = false;
@@ -188,6 +216,13 @@ textarea{width:95%;height:7rem}p{overflow-wrap:break-word}
       results.push('Controle ' + (i + 1) + ' · botões pressionados: ' + (pressed.join(', ') || 'nenhum') + ' · eixos: ' + Array.prototype.join.call(pads[i].axes, ', '));
     }
     show('controls-result', results.join(' / ') || 'Nenhum controle detectado.');
+  });
+  bind('report-select', function () {
+    var report = element('report');
+    if (!report.value) { show('report-result', 'Escreva um relatório ou insira o modelo.'); return; }
+    report.focus();
+    report.select();
+    show('report-result', 'Texto selecionado. Use o comando de copiar do navegador.');
   });
   bind('report-button', function () {
     var report = element('report');
