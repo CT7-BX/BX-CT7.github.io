@@ -1,3 +1,10 @@
+# BX World Bridge 0.3.3 — modelo e pareamento (experimental)
+
+- Pareamento opcional persistente, credencial individual, reconexão no mesmo endereço, nome local, revogação individual e revogação geral usando o código atual do PS4.
+- Diagnóstico independente do modelo, erros por etapa, metadados compactados e limite elevado de 4 para 32 MiB.
+- Preserva 256 MiB compactados e 512 MiB expandidos, fila, histórico, backups e layout.
+- HTTP local sem criptografia; use apenas rede de confiança. Mudança de IP requer novo pareamento. Teste físico e montagem real no PS4 continuam pendentes.
+
 # BX World Bridge 0.3.2 — mapas maiores (experimental)
 
 - Aumenta o limite de entrada e backup compactado de 64 para 256 MiB e o limite expandido de 128 para 512 MiB.

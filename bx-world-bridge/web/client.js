@@ -32,7 +32,7 @@ class BXClient {
   }
   async prepare(input,model,fromBackup=false) {
     this.progress({status:'preparing',message:'Lendo o modelo diretamente do PS4…'});
-    const template=await this.request('template/'+encodeURIComponent(model));
+    const template=await this.request('template/'+encodeURIComponent(model),{timeout:180000});
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
     const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));

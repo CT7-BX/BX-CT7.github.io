@@ -1,4 +1,4 @@
-# BX World Bridge 0.3.2
+# BX World Bridge 0.3.3
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -40,6 +40,10 @@ A página lembra o último identificador durante a sessão do navegador. Se a co
 
 Se o resultado permanecer desconhecido, confira o jogo antes de iniciar outra transferência. Uma queda de energia pode deixar um novo save incompleto. O programa não apaga um save que não conseguiu desmontar com segurança. Arquivos temporários ficam em /data/bx-world/jobs/.
 
+## Diagnóstico do modelo
+
+Use Testar leitura do modelo antes de enviar um mapa. Erros distinguem montagem, level.dat, param.sfo, keystone, limite, leitura, criação ZIP, desmontagem e envio. Metadados são compactados com Deflate e limitados a 32 MiB; o save original não é editado pelo teste. Feche o Minecraft e tente um mundo novo se a montagem falhar.
+
 ## Limites e estado real
 
 256 MiB por mapa/backup compactado, 512 MiB expandidos e 12.000 entradas por ZIP. O processamento no navegador ainda usa memória proporcional ao mapa; o envio usa Blob e o receptor grava em blocos. Limites experimentais, dependentes de memória, espaço disponível e restrições do save no PS4. Não aceita ZIP64, senha, links simbólicos, arquivos divididos ou compressão diferente de Store/Deflate. Caminhos extraídos no console são limitados a 180 bytes e profundidade de 32 diretórios.
@@ -48,7 +52,7 @@ Não faz downgrade, conversão Java/Legacy Console, download de packs externos o
 
 Formatos, fluxo da página, caminhos/SFO e registro de operações têm testes automatizados com dados simulados e sanitizadores. Esses testes não executam APIs PS4. Execução real, criação/montagem de PFS, funcionamento no firmware do usuário e carregamento no Minecraft dependem de teste em console. Confirmação de gravação não comprova que o mundo abriu no jogo.
 
-O servidor é destinado à rede local. Não abre portas do roteador, não processa mapas em um serviço público e não armazena credenciais PSN. O código de conexão muda a cada abertura.
+O servidor é destinado à rede local. Não abre portas do roteador, não processa mapas em um serviço público e não armazena credenciais PSN. O código de sessão muda a cada abertura. Após conectar, use Salvar este PS4 para guardar uma credencial aleatória por navegador (até oito por usuário do console). O pareamento persistente só é criado com o código atual; Esquecer revoga a credencial, e Revogar todos requer o código atual. O navegador guarda a credencial localmente por endereço; mudanças de IP exigem novo pareamento. HTTP não é criptografado: use somente rede e dispositivos de confiança.
 
 ## Testes e compilação
 
@@ -60,7 +64,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.32. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.33. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 

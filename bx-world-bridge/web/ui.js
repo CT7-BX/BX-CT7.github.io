@@ -3,9 +3,25 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.3.2',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.3.3',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
+let savedPair=null;
+try{const p=JSON.parse(localStorage.getItem('bx-pair-v1')||'null');if(p&&/^[a-f0-9]{32}$/.test(p.credential))savedPair=p;}catch{}
+function savePair(value){
+  savedPair=value;
+  try{if(value)localStorage.setItem('bx-pair-v1',JSON.stringify(value));else localStorage.removeItem('bx-pair-v1');return true;}catch{return false;}
+}
+function pairControls(){
+  $('pair-name').value=savedPair?.name||'Meu PS4';
+  $('saved-console').textContent=savedPair?'Console salvo: '+savedPair.name:'Nenhum console salvo neste navegador.';
+  $('forget-pair').hidden=!savedPair;
+  $('save-pair').disabled=busy||!client||!report.console?.pairingSession||!!savedPair;
+  $('revoke-pairs').disabled=busy||!client||!report.console?.pairingSession;
+  $('test-model').disabled=busy||!client||!models.length;
+  $('forget-pair').disabled=busy;
+  $('rename-pair').disabled=busy||!savedPair;
+}
 function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
 function controls(value=busy){
   busy=value;for(const id of ['key','connect','model','world','backups'])$(id).disabled=busy;
@@ -14,6 +30,7 @@ function controls(value=busy){
   $('restore').disabled=busy||!client||!models.length||!backups.length;
   $('export').disabled=busy||!client||!backups.length;
   $('stop').disabled=!queueRunning||stopQueue;$('resume').hidden=!lastJob;$('resume').disabled=busy||!client;
+  pairControls();
 }
 function progress(record){
   if(Number.isFinite(record.progress)){$('progress').hidden=false;$('progress').value=record.progress;}
@@ -62,18 +79,66 @@ async function importOne(input,name,fromBackup=false){
     return {result,warnings:packet.result.warnings};
   }catch(e){lastContext.status=e.uncertain||e.unknown?'uncertain':'error';saveContext();report.results[report.results.length-1].status=lastContext.status;throw e;}
 }
-$('connect').addEventListener('click',async()=>{
+async function connectConsole(token,automatic=false){
   if(busy)return;controls(true);client=null;$('connected').hidden=true;
   try{
-    client=new BXClient($('key').value.trim().toLowerCase(),{onProgress:progress});
+    client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.3.2')throw new Error('Instale o PKG BX World Bridge 0.3.2 no PS4 para usar esta página.');
+    if(info.version!=='0.3.3')throw new Error('Instale o PKG BX World Bridge 0.3.3 no PS4 para usar esta página.');
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
     await lists();$('connected').hidden=false;
     status(models.length?'PS4 conectado. Escolha os mapas ou um backup.':'Nenhum mundo CUSA00265 encontrado. Crie um no Minecraft e atualize a lista.');
-  }catch(e){client=null;recordError(e);}finally{controls(false);}
+  }catch(e){client=null;if(automatic){status('Não foi possível reconectar ao console salvo. Digite o código atual do PS4 para entrar novamente.',true);}else recordError(e);}finally{controls(false);}
+}
+$('connect').addEventListener('click',()=>connectConsole($('key').value.trim().toLowerCase()));
+$('save-pair').addEventListener('click',async()=>{
+  if(busy||!client||!report.console?.pairingSession||savedPair)return;
+  controls(true);
+  try{
+    const data=await client.request('pair',{method:'POST',body:new Uint8Array(0)});
+    if(!/^[a-f0-9]{32}$/.test(data.credential||''))throw new Error('Credencial de pareamento inválida.');
+    const next=new BXClient(data.credential,{onProgress:progress});
+    const name=$('pair-name').value.trim().slice(0,50)||'Meu PS4';
+    if(!savePair({credential:data.credential,name})){
+      try{await next.request('forget',{method:'POST',body:new Uint8Array(0)});}catch{}
+      savedPair=null;throw new Error('O navegador não permitiu salvar o pareamento.');
+    }
+    client=next;report.console.pairingSession=false;$('key').value='';
+    status('PS4 salvo. A reconexão será automática ao abrir este endereço.');
+  }catch(e){recordError(e);}finally{controls(false);}
+});
+$('rename-pair').addEventListener('click',()=>{
+  if(busy||!savedPair)return;
+  const name=$('pair-name').value.trim().slice(0,50)||'Meu PS4';
+  if(!savePair({...savedPair,name})){status('Não foi possível salvar o nome neste navegador.',true);return;}
+  pairControls();status('Nome do console atualizado.');
+});
+$('forget-pair').addEventListener('click',async()=>{
+  if(busy||!savedPair)return;controls(true);
+  try{
+    const remembered=new BXClient(savedPair.credential);
+    await remembered.request('forget',{method:'POST',body:new Uint8Array(0)});
+    savePair(null);client=null;$('connected').hidden=true;status('Pareamento revogado. Digite o código atual para conectar.');
+  }catch(e){savePair(null);client=null;$('connected').hidden=true;status('Credencial removida deste navegador. Para garantir a revogação no PS4, conecte com o código atual e revogue todos os dispositivos.',true);}
+  finally{controls(false);}
+});
+$('revoke-pairs').addEventListener('click',async()=>{
+  if(busy||!client||!report.console?.pairingSession)return;controls(true);
+  try{await client.request('revoke-all',{method:'POST',body:new Uint8Array(0)});savePair(null);status('Todos os pareamentos persistentes foram revogados.');}
+  catch(e){recordError(e);}finally{controls(false);}
+});
+$('test-model').addEventListener('click',async()=>{
+  if(busy||!client||!models.length)return;controls(true);
+  try{const bytes=await client.request('template/'+encodeURIComponent($('model').value),{timeout:180000});
+    const zip=Bridge.openZip(bytes),level=zip.entries.get('level.dat'),sfo=zip.entries.get('sce_sys/param.sfo');
+    if(!level||!sfo||!zip.entries.get('sce_sys/keystone')?.size)throw new Error('Modelo incompleto: faltam metadados obrigatórios.');
+    Bridge.levelMeta(await level.read());
+    if(Bridge.parseSFO(await sfo.read()).get('TITLE_ID')?.text!=='CUSA00265')throw new Error('O modelo pertence a outro jogo.');
+    report.modelCheck={ok:true,model:$('model').value,bytes:bytes.byteLength};
+    status('Modelo lido com sucesso. '+(bytes.byteLength/1048576).toFixed(2)+' MiB de metadados.');
+  }catch(e){report.modelCheck={ok:false,model:$('model').value,error:e.message};recordError(e);}finally{controls(false);}
 });
 $('refresh').addEventListener('click',async()=>{if(busy||!client)return;controls(true);try{await lists();status('Listas atualizadas.');}catch(e){recordError(e);}finally{controls(false);}});
 $('world').addEventListener('change',()=>{runComplete=false;$('queue').replaceChildren();controls();});
@@ -135,3 +200,4 @@ $('report').addEventListener('click',()=>{
 if(location.hash){$('key').value=location.hash.slice(1);history.replaceState(null,'',location.pathname);}
 window.addEventListener('pagehide',()=>{if(mobileURL)URL.revokeObjectURL(mobileURL);});
 controls(false);
+const autoConnect=savedPair&&!$('key').value?connectConsole(savedPair.credential,true):Promise.resolve();

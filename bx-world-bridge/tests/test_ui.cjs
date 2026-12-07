@@ -8,7 +8,7 @@ async function runUITests(fs,vm,platform,root) {
   const world=await bytes('world.mcworld'),newer=await bytes('newer.mcworld'),donor=await bytes('save.zip'),backup=await bytes('console-backup.zip');
   const model='BedrockWorldabc123XYZ0@P1',key='0123456789abcdef0123456789abcdef';
   let checks=0;const check=(v,m)=>{if(!v)throw new Error(m);checks++;};
-  function setup(mode='success'){
+  function setup(mode='success',persistent=new Map(),paired=new Set()){
     const nodes=new Map(),requests=[],jobs=new Map(),blobs=new Map(),saved=new Map();let sends=0,api,clicked;
     let stored=mode==='empty'?[]:[{id:'a'.repeat(32),created:1,bytes:backup.length}];
     function element(id='') {return {id,value:'',textContent:'',className:'',hidden:false,disabled:false,files:[],events:{},children:[],addEventListener(n,f){this.events[n]=f;},appendChild(x){this.children.push(x);},replaceChildren(...x){this.children=x;if(['model','backups'].includes(id))this.value=x[0]?.value||'';},click(){clicked=this;}};}
@@ -29,12 +29,16 @@ async function runUITests(fs,vm,platform,root) {
     };}
     const fetch=async(path,opts={})=>{
       requests.push({method:opts.method||'GET',path});
-      const route=path.slice(('/api/'+key+'/').length);
-      if(route==='info')return json({ok:true,version:'0.3.2',firmware:'13.53',titleId:'CUSA00265'});
+      const token=path.split('/')[2],route=path.slice(('/api/'+token+'/').length);
+      if(token!==key&&!paired.has(token))return {ok:false};
+      if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
+      if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
+      if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
+      if(route==='info')return json({ok:true,version:'0.3.3',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
       if(route==='backups')return json({ok:true,backups:stored});
-      if(route.startsWith('template/'))return file(donor);
+      if(route.startsWith('template/'))return mode==='model-error'?json({ok:false,error:'MODELO_MONTAGEM: falha simulada'}):file(donor);
       if(route.startsWith('backupfile/'))return file(backup);
       if(route.startsWith('backup/')){const id=route.split('/').pop();stored.push({id,created:2,bytes:backup.length});return json({ok:true,backupId:id});}
       if(route.startsWith('job/'))return json(jobs.get(route.slice(4))||{ok:true,found:false});
@@ -44,12 +48,13 @@ async function runUITests(fs,vm,platform,root) {
       setTimeout:(fn,ms)=>{const t=setTimeout(fn,ms);if(ms>=10000)t.unref?.();return t;},clearTimeout,setInterval,clearInterval,
       document:{getElementById:node,createElement:()=>element()},window:{addEventListener(){}},location:{hash:'',pathname:'/'},history:{replaceState(){}},
       sessionStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v)},
+      localStorage:{getItem:k=>persistent.get(k)||null,setItem:(k,v)=>persistent.set(k,v),removeItem:k=>persistent.delete(k)},
       URL:{createObjectURL:blob=>{const id='blob:'+blobs.size;blobs.set(id,blob);return id;},revokeObjectURL(){}},
     });
     // Browsers require the Window receiver; a receiver-insensitive mock hid the pairing defect.
     vm.runInContext("globalThis.fetch=function(...args){if(this!==globalThis)throw new TypeError('Can only call Window.fetch on instances of Window');return dispatchFetch(...args);};",context);
     vm.runInContext(core+'\nglobalThis.api=Bridge;\n'+transport+'\nglobalThis.Client=BXClient;\n'+ui,context);api=context.api;
-    return {node,requests,jobs,blobs,saved,api,Client:context.Client,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
+    return {node,requests,jobs,blobs,saved,api,ready:vm.runInContext('autoConnect',context),Client:context.Client,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
   }
   async function connect(t){t.node('key').value=key;await t.click('connect');}
   let t=setup();await connect(t);check(!t.node('connected').hidden,'Pairing opens the dashboard with a Window receiver required by browser fetch');check(t.node('metrics').children.some(e=>e.textContent.includes('13.53')),'Firmware is informational and shown');
@@ -75,6 +80,16 @@ async function runUITests(fs,vm,platform,root) {
   t=setup();await connect(t);await t.select(newer);await t.click('install');check(t.sends===0&&t.node('status').className==='error','Version check rejects a newer map before upload');
   t=setup('empty');await connect(t);check(t.node('install').disabled&&t.node('status').textContent.includes('Nenhum mundo'),'No donor world disables import with a useful explanation');
   t=setup();t.node('key').value='invalid';await t.click('connect');check(t.requests.length===0,'Invalid credentials never start an operation');
+  const persist=new Map(),paired=new Set();
+  t=setup('success',persist,paired);await connect(t);await t.click('test-model');
+  check(t.node('status').textContent.includes('Modelo lido com sucesso'),'Model diagnostic reads real fixture');
+  await t.click('save-pair');check(persist.has('bx-pair-v1')&&paired.size===1,'Explicit opt-in persists a distinct credential');
+  t.node('pair-name').value='PS4 Sala';await t.click('rename-pair');check(JSON.parse(persist.get('bx-pair-v1')).name==='PS4 Sala','Console nickname persists');
+  t=setup('success',persist,paired);await t.ready;check(!t.node('connected').hidden&&t.requests[0].path.includes('b'.repeat(32)),'Reload reconnects automatically with saved credential');
+  await t.click('forget-pair');check(!persist.has('bx-pair-v1')&&paired.size===0,'Forget revokes server token and local credential');
+  t=setup('success',persist,paired);await connect(t);await t.click('save-pair');await connect(t);await t.click('revoke-pairs');
+  check(!persist.has('bx-pair-v1')&&paired.size===0,'Session code revokes every remembered device');
+  t=setup('model-error');await connect(t);await t.click('test-model');check(t.node('status').textContent.includes('MODELO_MONTAGEM'),'Distinct mount diagnostic reaches browser');
   let injectedCalls=0;
   const injected=new t.Client(key,{fetch:async(path,options)=>{injectedCalls++;return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,path,method:options.method})};}});
   const injectedResult=await injected.request('info');

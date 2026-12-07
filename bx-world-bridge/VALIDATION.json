@@ -1,14 +1,14 @@
 {
-  "version": "0.3.2",
-  "format_checks": "pending CI (includes 70 MiB round-trip)",
-  "controller_checks": "pending CI",
+  "version": "0.3.3",
+  "format_checks": "pending CI",
+  "controller_checks": "pending CI; pairing, revocation and model diagnostics",
   "native_metadata_checks": "pending CI",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "minecraft_load": "not tested",
-  "connection_regression": "Window receiver preserved",
   "limits": {
     "inputMiB": 256,
-    "expandedMiB": 512
+    "expandedMiB": 512,
+    "templateMiB": 32
   }
 }

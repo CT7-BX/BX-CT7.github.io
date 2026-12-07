@@ -34,6 +34,10 @@
 #define BX_MAX_BYTES (512ULL*1024*1024)
 #define BX_MAX_ZIP (BX_MAX_BYTES+4*1024*1024)
 #define BX_MAX_FILES 12000
+#define BX_MAX_TEMPLATE (32ULL*1024*1024)
+#define BX_MAX_PAIRS 8
+static pthread_mutex_t bx_pair_lock=PTHREAD_MUTEX_INITIALIZER;
+static char bx_pair_dir[256];
 static pthread_mutex_t bx_lock=PTHREAD_MUTEX_INITIALIZER;
 static save_entry_t* bx_models[512];
 static size_t bx_count;
@@ -51,6 +55,30 @@ static int random_hex(char* out,size_t bytes)
 {unsigned char b[32];if(bytes>sizeof(b))return 0;int fd=open("/dev/urandom",O_RDONLY);if(fd<0)return 0;size_t got=0;while(got<bytes){ssize_t n=read(fd,b+got,bytes-got);if(n<=0){close(fd);return 0;}got+=n;}close(fd);for(size_t i=0;i<bytes;i++)snprintf(out+i*2,3,"%02x",b[i]);return 1;}
 static int regular_file(const char* p)
 {struct stat s;return lstat(p,&s)==0&&S_ISREG(s.st_mode);}
+/* Each trusted browser receives its own random credential; the session code is never persisted. */
+static int pair_path(char* out,size_t cap,const char* token)
+{ return bx_pair_dir[0]&&bx_id_valid(token)&&snprintf(out,cap,"%s%s",bx_pair_dir,token)<(int)cap; }
+static int pair_valid(const char* token)
+{ char path[320];return pair_path(path,sizeof(path),token)&&regular_file(path); }
+static int pair_count(int revoke)
+{
+    if(!bx_pair_dir[0])return -1;DIR* d=opendir(bx_pair_dir);if(!d)return -1;
+    int count=0;struct dirent* e;char path[320];
+    while((e=readdir(d))){
+        if(!pair_path(path,sizeof(path),e->d_name)||!regular_file(path))continue;
+        if(revoke){if(unlink(path))count++;}else count++;
+    }
+    closedir(d);return count;
+}
+static int pair_create(char token[33])
+{
+    int count=pair_count(0);if(count<0||count>=BX_MAX_PAIRS)return 0;
+    if(!random_hex(token,16))return 0;
+    char path[320];if(!pair_path(path,sizeof(path),token))return 0;
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL,0600);if(fd<0)return 0;
+    int ok=fsync(fd)==0;if(close(fd))ok=0;
+    if(!ok)unlink(path);return ok;
+}
 static int write_all(FILE* f,const void* data,size_t n)
 {return fwrite(data,1,n,f)==n;}
 static int copy_checked(const char* src,const char* dst)
@@ -62,8 +90,43 @@ static int safe_rel(const char* p)
 static int add_tree(zip_t* z,const char* base,const char* rel,unsigned depth,int compression)
 {if(depth>32)return 0;char path[512];if(snprintf(path,sizeof(path),"%s%s",base,rel)>=(int)sizeof(path))return 0;struct stat s;if(lstat(path,&s))return 0;if(S_ISREG(s.st_mode)){zip_source_t* source=zip_source_file(z,path,0,0);if(!source)return 0;zip_int64_t i=zip_file_add(z,rel,source,ZIP_FL_ENC_UTF_8);if(i<0){zip_source_free(source);return 0;}return zip_set_file_compression(z,i,compression,compression==ZIP_CM_DEFLATE?6:0)==0;}if(!S_ISDIR(s.st_mode))return 0;DIR* d=opendir(path);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char child[256];int n=snprintf(child,sizeof(child),"%s%s%s",rel,*rel?"/":"",e->d_name);if(n<0||n>=(int)sizeof(child)||!safe_rel(child)||!add_tree(z,base,child,depth+1,compression))ok=0;}closedir(d);return ok;}
 
-static int template_zip(save_entry_t* model,const char* dst)
-{char mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],base[256];if(!orbis_SaveMount(model,ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY,mount))return 0;snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);zip_t* z=zip_open(dst,ZIP_CREATE|ZIP_TRUNCATE,NULL);int ok=z&&add_tree(z,base,"level.dat",0,ZIP_CM_STORE)&&add_tree(z,base,"sce_sys",0,ZIP_CM_STORE);if(z){if(ok){if(zip_close(z)){zip_discard(z);ok=0;}}else zip_discard(z);}if(!orbis_SaveUmount(mount))ok=0;return ok;}
+static int tree_size(const char* base,unsigned depth,uint64_t* total,unsigned* count);
+/* NULL means success. Always unmount, including on metadata and ZIP errors. */
+static const char* template_zip(save_entry_t* model,const char* dst)
+{
+    char mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],base[256],path[512];
+    if(!orbis_SaveMount(model,ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY,mount))
+        return "MODELO_MONTAGEM: Nao foi possivel montar o save. Feche o Minecraft e selecione um mundo novo.";
+    snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);
+    const char* err=NULL;struct stat st;uint64_t total=0;unsigned count=0;
+    snprintf(path,sizeof(path),"%slevel.dat",base);
+    if(lstat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<12||st.st_size>16*1024*1024)
+        err="MODELO_LEVEL: level.dat ausente, ilegivel ou invalido.";
+    else total=(uint64_t)st.st_size;
+    snprintf(path,sizeof(path),"%ssce_sys/param.sfo",base);
+    if(!err&&(!regular_file(path)||stat(path,&st)||st.st_size<=0||st.st_size>65536))
+        err="MODELO_SFO: param.sfo ausente ou invalido.";
+    snprintf(path,sizeof(path),"%ssce_sys/keystone",base);
+    if(!err&&(!regular_file(path)||stat(path,&st)||st.st_size<=0))
+        err="MODELO_KEYSTONE: metadados obrigatorios ausentes.";
+    snprintf(path,sizeof(path),"%ssce_sys/",base);
+    if(!err&&(!tree_size(path,0,&total,&count)||total>BX_MAX_TEMPLATE||count>=BX_MAX_FILES))
+        err="MODELO_LIMITE: metadados invalidos ou acima de 32 MiB.";
+    zip_t* z=NULL;
+    if(!err){
+        z=zip_open(dst,ZIP_CREATE|ZIP_TRUNCATE,NULL);
+        if(!z)err="MODELO_ZIP: falha ao criar arquivo temporario.";
+    }
+    if(z){
+        if(!add_tree(z,base,"level.dat",0,ZIP_CM_DEFLATE)||!add_tree(z,base,"sce_sys",0,ZIP_CM_DEFLATE))
+            err="MODELO_LEITURA: falha ao ler arquivos do modelo.";
+        if(err)zip_discard(z);
+        else if(zip_close(z)){zip_discard(z);err="MODELO_ZIP: falha ao finalizar o ZIP de metadados.";}
+    }
+    if(!orbis_SaveUmount(mount))err="MODELO_DESMONTAGEM: falha ao liberar o save. Reinicie o BX antes de repetir.";
+    if(err)unlink(dst);
+    return err;
+}
 
 static int receive_zip(web_request_t* req,const char* path)
 {if(req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP)return 0;FILE* f=fopen(path,"wb");if(!f)return 0;unsigned char b[8192];uint64_t got=0;int n,ok=1;while((n=web_body_read(req,b,sizeof(b)))>0){got+=n;bx_state_progress(n);if(got>BX_MAX_ZIP||!write_all(f,b,n)){ok=0;break;}}if(n<0||got!=(uint64_t)req->content_length||fflush(f)||fsync(fileno(f)))ok=0;if(fclose(f))ok=0;return ok;}
@@ -278,7 +341,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.2\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.3\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -293,14 +356,36 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         memcpy(res->data,bx_world_page,bx_world_page_len);res->data[bx_world_page_len]=0;
         res->size=bx_world_page_len;strcpy(res->type,".html");return 1;
     }
-    char prefix[64];snprintf(prefix,sizeof(prefix),"/api/%s/",bx_key);
-    if(strncmp(req->resource,prefix,strlen(prefix)))return 0;
-    const char* route=req->resource+strlen(prefix);
+    if(strncmp(req->resource,"/api/",5)||strlen(req->resource)<38||req->resource[37]!='/')return 0;
+    char token[33];memcpy(token,req->resource+5,32);token[32]=0;
+    if(!bx_id_valid(token))return 0;
+    int session=!strcmp(token,bx_key);
+    pthread_mutex_lock(&bx_pair_lock);
+    int trusted=session||pair_valid(token);
+    if(!trusted){pthread_mutex_unlock(&bx_pair_lock);return 0;}
+    const char* route=req->resource+38;
+    if(req->method==WEB_METHOD_POST&&!strcmp(route,"pair")){
+        char created[33],json[128];int ok=session&&pair_create(created);
+        pthread_mutex_unlock(&bx_pair_lock);
+        if(!ok)return error_reply(res,"Use o codigo atual do PS4 para parear. Limite: 8 dispositivos.");
+        snprintf(json,sizeof(json),"{\"ok\":true,\"credential\":\"%s\"}",created);
+        return reply(res,json,".json");
+    }
+    if(req->method==WEB_METHOD_POST&&!strcmp(route,"forget")){
+        char path[320];int ok=!session&&pair_path(path,sizeof(path),token)&&unlink(path)==0;
+        pthread_mutex_unlock(&bx_pair_lock);
+        return ok?reply(res,"{\"ok\":true}",".json"):error_reply(res,"Nao foi possivel revogar este pareamento.");
+    }
+    if(req->method==WEB_METHOD_POST&&!strcmp(route,"revoke-all")){
+        int ok=session&&pair_count(1)==0;pthread_mutex_unlock(&bx_pair_lock);
+        return ok?reply(res,"{\"ok\":true}",".json"):error_reply(res,"Use o codigo atual do PS4 para revogar os dispositivos.");
+    }
+    pthread_mutex_unlock(&bx_pair_lock);
     if(req->method==WEB_METHOD_GET){
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.2\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\"}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.3\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"history"))return history_reply(res);
@@ -344,12 +429,20 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     snprintf(stage,sizeof(stage),"%sfiles/",job);snprintf(modelzip,sizeof(modelzip),"%smodel.zip",job);
     if(mkdirs(stage)<0){answer=is_import?import_error(res,id,"Falha ao criar a pasta de trabalho."):error_reply(res,"Falha na pasta de trabalho.");goto cleanup;}
     if(is_template){
-        if(template_zip(model,modelzip)){
-            FILE* f=fopen(modelzip,"rb");if(f){fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);
-                if(n>0&&n<4*1024*1024){res->data=malloc(n);if(res->data&&fread(res->data,1,n,f)==(size_t)n){res->size=n;strcpy(res->type,".zip");answer=1;}else{free(res->data);res->data=NULL;}}fclose(f);
-            }
+        const char* err=template_zip(model,modelzip);
+        if(!err){
+            FILE* f=fopen(modelzip,"rb");
+            if(f){
+                long n=-1;if(!fseek(f,0,SEEK_END))n=ftell(f);
+                if(n>0&&(uint64_t)n<=BX_MAX_TEMPLATE&&!fseek(f,0,SEEK_SET)){
+                    res->data=malloc((size_t)n);
+                    if(res->data&&fread(res->data,1,(size_t)n,f)==(size_t)n){res->size=n;strcpy(res->type,".zip");answer=1;}
+                    else{free(res->data);res->data=NULL;err="MODELO_ENVIO: falha de memoria ou leitura do ZIP.";}
+                }else err="MODELO_LIMITE: ZIP do modelo vazio ou acima de 32 MiB.";
+                fclose(f);
+            }else err="MODELO_ENVIO: nao foi possivel abrir o ZIP temporario.";
         }
-        if(!answer)answer=error_reply(res,"Falha ao montar e ler os metadados do modelo.");
+        if(!answer)answer=error_reply(res,err?err:"MODELO_ENVIO: falha inesperada.");
         goto cleanup;
     }
     uint64_t total=0;
@@ -359,9 +452,11 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     if(!bx_state_update(BX_VALIDATING,0,0,NULL,NULL)||!extract_checked(upload,stage,&total,1)){
         answer=import_error(res,id,"Pacote corrompido ou estrutura ZIP invalida.");goto cleanup;
     }
-    if(!bx_state_update(BX_PREPARING,0,total,NULL,NULL)||!template_zip(model,modelzip)){
-        answer=import_error(res,id,"Nao foi possivel reler o modelo local.");goto cleanup;
+    if(!bx_state_update(BX_PREPARING,0,total,NULL,NULL)){
+        answer=import_error(res,id,"Falha ao registrar preparacao do modelo.");goto cleanup;
     }
+    const char* template_error=template_zip(model,modelzip);
+    if(template_error){answer=import_error(res,id,template_error);goto cleanup;}
     char levelcopy[512],mobile[512];snprintf(levelcopy,sizeof(levelcopy),"%smobile-level.dat",job);snprintf(mobile,sizeof(mobile),"%slevel.dat",stage);
     if(!copy_checked(mobile,levelcopy)){answer=import_error(res,id,"Falha ao preservar os dados do mapa.");goto cleanup;}
     uint64_t model_size;
@@ -403,11 +498,13 @@ void bx_world_open(list_t* saves)
     if(mkdirs(BX_ROOT "history/")<0||mkdirs(BX_ROOT "backups/")<0||!bx_state_init(BX_ROOT "history/")){
         show_message("BX World Bridge: nao foi possivel iniciar o registro das operacoes.");return;
     }
+    snprintf(bx_pair_dir,sizeof(bx_pair_dir),BX_ROOT "pairs/%08x/",(unsigned)apollo_config.user_id);
+    if(mkdirs(bx_pair_dir)<0){bx_pair_dir[0]=0;}
     clean_interrupted_staging();
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.3.2 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.3.3 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }
