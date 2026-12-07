@@ -80,6 +80,21 @@ async function runBridgeTests(api, fs, folder) {
   check(fast.files.has('resource_packs/sky/textures/markers/chunk.png'),'Heavy texture remains embedded');
   const restored=await api.inspect(perf,s,()=>{},{performanceProfile:'performance',fromConsoleBackup:true,isolateLegacySky:true});
   check(api.levelMeta(restored.files.get('level.dat')).meta.serverChunkTickRange===8&&restored.addons.disabled.length===0,'Backup restoration ignores performance settings');
+  const renamed=await api.prepareCopy(perf,{edits:{name:'Novo mundo 🌎'}});const rz=api.openZip(await renamed.bytes.arrayBuffer());
+  check(api.levelMeta(await rz.entries.get('level.dat').read()).meta.LevelName==='Novo mundo 🌎','Editor writes UTF-8 NBT string');
+  check(Buffer.from(await rz.entries.get('db/000002.ldb').read()).equals(Buffer.from(f.get('db/000002.ldb'))),'Editor preserves LevelDB');
+  const addId='a6f36e80-3d5b-40ad-afbc-e780645ad737',modId='c99d76cf-a918-4d81-888a-427feae210e5';
+  const addon=api.zipStore(new Map([['manifest.json',enc.encode(JSON.stringify({format_version:2,header:{name:'Extra',uuid:addId,version:[1,0,0]},modules:[{type:'resources',uuid:modId,version:[1,0,0]}]}))],['textures/new.png',png]]));
+  const merged=await api.prepareCopy(perf,{addons:[addon]});const mz=api.openZip(await merged.bytes.arrayBuffer());
+  check(mz.entries.has('resource_packs/bx-'+addId+'/textures/new.png'),'Standalone pack installed in new copy');
+  check(JSON.parse(new TextDecoder().decode(await mz.entries.get('world_resource_packs.json').read())).some(r=>r.pack_id===addId),'New pack activated');
+  const nestedAddon=api.zipStore(new Map([['nested.mcpack',addon]]));
+  check((await api.prepareCopy(perf,{addons:[nestedAddon]})).addons.length===1,'Nested mcaddon supported');
+  await rejects(()=>api.prepareCopy(perf,{addons:[addon,addon]}),'UUID');
+  await rejects(()=>api.prepareCopy(perf,{edits:{difficulty:9}}),'Valor inválido');
+  const old=new Map(f);old.set('level.dat_old',old.get('level.dat'));old.set('level.dat',new Uint8Array(12));
+  const bad=api.zipStore(old);await rejects(()=>api.prepareCopy(bad),'level.dat');
+  check((await api.prepareCopy(bad,{recoverMetadata:true})).recovery,'Explicit valid metadata recovery');
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

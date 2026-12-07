@@ -1,12 +1,12 @@
 {
-  "version": "0.6.0",
-  "performance": "pending CI; PNG header estimates only; simulation cap and optional resource isolation",
+  "version": "0.7.1",
+  "base": "0.6.0",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "fps": "not measured",
   "limits": {
     "inputMiB": 256,
     "expandedMiB": 512,
-    "templateMiB": 32
+    "addonsMiB": 64
   }
 }

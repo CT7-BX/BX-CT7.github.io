@@ -1,3 +1,7 @@
+# BX World Bridge 0.7.1 — Classic tools (experimental)
+
+Independent continuation from tested 0.6.0. Adds local world metadata editor, pack attachment, explicit metadata recovery, particle/animation diagnostics, transfer speed. No binary game patch or physical FPS tests.
+
 # BX World Bridge 0.6.0 — Performance Optimizer (experimental)
 
 - Diagnóstico de PNG, estimativa de memória, tamanho do banco, simulação e perfis opcionais. Preserva original, LevelDB e arquivos dos pacotes. Sem teste físico de FPS ou patch binário.

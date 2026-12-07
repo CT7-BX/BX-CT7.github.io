@@ -66,7 +66,7 @@ class BXClient {
     return new Promise((resolve,reject)=>{
       const xhr=new this.XHR();xhr.open('POST',this.route('import/'+encodeURIComponent(model)+'/'+id));
       xhr.timeout=1200000;xhr.setRequestHeader('Content-Type','application/zip');
-      xhr.upload.onprogress=e=>{if(e.lengthComputable)this.progress({status:'receiving',progress:Math.round(30*e.loaded/e.total),message:'Enviando para o PS4: '+Math.round(100*e.loaded/e.total)+'%'});};
+      const started=Date.now();xhr.upload.onprogress=e=>{if(e.lengthComputable&&e.total>0){const seconds=Math.max(0.1,(Date.now()-started)/1000),rate=e.loaded/1048576/seconds;this.progress({status:'receiving',progress:Math.round(30*e.loaded/e.total),message:'Enviando para o PS4: '+Math.round(100*e.loaded/e.total)+'% · '+rate.toFixed(1)+' MiB/s (média)'});}};
       xhr.onload=()=>{try{const data=JSON.parse(xhr.responseText);if(xhr.status!==200||!data.ok){const e=new Error(data.error||'O PS4 recusou o pacote.');e.uncertain=true;throw e;}resolve(data);}catch(e){e.uncertain=true;reject(e);}};
       xhr.onerror=xhr.ontimeout=xhr.onabort=()=>{const e=new Error('A conexão caiu; conferindo o resultado no console…');e.uncertain=true;reject(e);};
       xhr.send(bytes);

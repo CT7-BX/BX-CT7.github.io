@@ -2,7 +2,7 @@ name: BX World Bridge - standalone PS4 PKG
 
 on:
   push:
-    branches: [work/bx-world-bridge]
+    branches: [work/bx-world-bridge-classic]
     paths: ['bx-world-bridge/**', '.github/workflows/bx-world-bridge.yml']
   workflow_dispatch:
 permissions:
@@ -265,30 +265,30 @@ jobs:
     - name: Build BX World Bridge PKG
       run: |
         make -j2
-        cp IV0000-BXWB00001_00-BXWORLDBRIDGE001.pkg BX-World-Bridge-0.6.0.pkg
-        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-0.6.0.pkg
-        sha256sum BX-World-Bridge-0.6.0.pkg > SHA256SUMS.txt
+        cp IV0000-BXWB00001_00-BXWORLDBRIDGE001.pkg BX-World-Bridge-0.7.1.pkg
+        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-0.7.1.pkg
+        sha256sum BX-World-Bridge-0.7.1.pkg > SHA256SUMS.txt
 
     - name: Preserve corresponding source and build instructions
       run: |
         cp -a bx-source/bx-world-bridge BX-Bridge-preferred-source
         rm -rf BX-Bridge-preferred-source/tests/test-data
-        tar --exclude=.git --exclude=OpenOrbis --exclude=llvm --exclude=bx-source --exclude=build --exclude='*.pkg' --exclude='*.a' --exclude='*.o' --exclude='*.oelf' --exclude='*.elf' --exclude='*.bin' --exclude=BX-World-Bridge-0.6.0-sources.tar.gz -czf /tmp/BX-World-Bridge-0.6.0-sources.tar.gz .
-        cp /tmp/BX-World-Bridge-0.6.0-sources.tar.gz .
+        tar --exclude=.git --exclude=OpenOrbis --exclude=llvm --exclude=bx-source --exclude=build --exclude='*.pkg' --exclude='*.a' --exclude='*.o' --exclude='*.oelf' --exclude='*.elf' --exclude='*.bin' --exclude=BX-World-Bridge-0.7.1-sources.tar.gz -czf /tmp/BX-World-Bridge-0.7.1-sources.tar.gz .
+        cp /tmp/BX-World-Bridge-0.7.1-sources.tar.gz .
 
     - name: Push package artifact
       uses: actions/upload-artifact@v4
       with:
-        name: BX-World-Bridge-0.6.0-experimental
+        name: BX-World-Bridge-0.7.1-experimental
         path: |
-          BX-World-Bridge-0.6.0.pkg
-          BX-World-Bridge-0.6.0-sources.tar.gz
+          BX-World-Bridge-0.7.1.pkg
+          BX-World-Bridge-0.7.1-sources.tar.gz
           SHA256SUMS.txt
         retention-days: 30
         if-no-files-found: error
 
 
-    - name: Publish tested experimental 0.6.0 package
+    - name: Publish tested experimental 0.7.1 package
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
@@ -296,13 +296,13 @@ jobs:
       run: |
         set -euo pipefail
         sha256sum -c SHA256SUMS.txt
-        if gh release view bx-world-bridge-v0.6.0-experimental >/dev/null 2>&1; then
-          echo 'The immutable experimental 0.6.0 release already exists; leaving its assets unchanged.'
+        if gh release view bx-world-bridge-v0.7.1-experimental >/dev/null 2>&1; then
+          echo 'The immutable experimental 0.7.1 release already exists; leaving its assets unchanged.'
         else
-          gh release create bx-world-bridge-v0.6.0-experimental \
+          gh release create bx-world-bridge-v0.7.1-experimental \
             --target "$BX_COMMIT" \
-            --title 'BX World Bridge 0.6.0 - performance profiles and texture diagnostics' \
+            --title 'BX World Bridge 0.7.1 - classic world tools and addon attachment' \
             --notes-file bx-source/bx-world-bridge/RELEASE_NOTES.md \
             --prerelease \
-            BX-World-Bridge-0.6.0.pkg BX-World-Bridge-0.6.0-sources.tar.gz SHA256SUMS.txt
+            BX-World-Bridge-0.7.1.pkg BX-World-Bridge-0.7.1-sources.tar.gz SHA256SUMS.txt
         fi
