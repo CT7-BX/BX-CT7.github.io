@@ -429,7 +429,7 @@ const Bridge = (() => {
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'3.1.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'3.2.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -520,6 +520,58 @@ const Bridge = (() => {
     }
     return {name:get('identifier')||get('CustomName')||'',position:r.Pos?.type===9?r.Pos.value.map(t=>t.value):null,dimension:get('DimensionId')??get('Dimension')??null,level:get('PlayerLevel')??null,experienceProgress:get('PlayerLevelProgress')??null,items};
   }
+
+  // Conservative initial catalogue: simple stackable vanilla items, not a complete
+  // registry or a guarantee of support by a particular console build.
+  const plainItems=Object.freeze('apple bread carrot potato beetroot cooked_beef cooked_chicken cooked_porkchop cooked_mutton cooked_rabbit wheat wheat_seeds beetroot_seeds pumpkin_seeds melon_seeds sugar paper book stick coal charcoal iron_ingot gold_ingot copper_ingot netherite_ingot diamond emerald lapis_lazuli redstone quartz amethyst_shard iron_nugget gold_nugget feather leather string bone flint clay_ball brick glowstone_dust glass_bottle egg snowball ender_pearl slime_ball honeycomb rabbit_hide rabbit_foot prismarine_shard prismarine_crystals nautilus_shell echo_shard'.split(' ').map(n=>Object.freeze({id:'minecraft:'+n,max:['egg','snowball','ender_pearl'].includes(n)?16:64})));
+  const plainItemIndex=new Map(plainItems.map(x=>[x.id,x]));
+  function itemCatalog(query=''){
+    const q=String(query).trim().toLowerCase().replace(/ /g,'_');return plainItems.filter(x=>x.id.includes(q));
+  }
+  function safeItemNode(item){
+    if(item?.type!==10)return null;const v=item.value,known=['Slot','Name','Count','Damage','WasPickedUp'];
+    if(Object.keys(v).some(k=>!known.includes(k))||v.Slot?.type!==1||v.Name?.type!==8||v.Count?.type!==1||!plainItemIndex.has(v.Name.value))return null;
+    if(v.Damage&&(v.Damage.type!==2||v.Damage.value!==0))return null;
+    if(v.WasPickedUp&&(v.WasPickedUp.type!==1||![0,1].includes(v.WasPickedUp.value)))return null;
+    const info=plainItemIndex.get(v.Name.value);if(v.Count.value<1||v.Count.value>info.max)return null;
+    return {id:info.id,count:v.Count.value};
+  }
+  function plainInventory(raw,listName){
+    if(!['Inventory','EnderChestInventory'].includes(listName))fail('Lista não suportada para transferência.');
+    const list=parsePlayerNBT(raw)[listName];if(list?.type!==9||list.value.length>100)fail('Inventário de origem não reconhecido.');
+    const items=[];let skipped=0;
+    for(const item of list.value){const v=safeItemNode(item);if(v)items.push(v);else if(item.value?.Count?.value!==0)skipped++;}
+    return {items,skipped};
+  }
+  async function inventoryDonor(input,destination,listName,onProgress=()=>{}){
+    const src=await scanCurrent(input,onProgress,'~local_player'),target=openZip(destination),root=worldRoot(target);
+    if(src.limited||!src.players[0])fail('Jogador local de origem não confirmado.');
+    const v1=version(levelMeta(await src.zip.entries.get(src.root+'level.dat').read()).meta),v2=version(levelMeta(await target.entries.get(root+'level.dat').read()).meta);
+    if(compare(v1,v2)!==0)fail('A transferência experimental exige mundos com a mesma versão Bedrock.');
+    return plainInventory(src.players[0].raw,listName);
+  }
+  function makePlainItem(id,count,slot){
+    const info=plainItemIndex.get(id);
+    if(!info||!Number.isInteger(count)||count<1||count>info.max||!Number.isInteger(slot)||slot<0||slot>35)fail('Item, quantidade ou slot não autorizado no catálogo inicial.');
+    const str=s=>{const data=enc.encode(s),h=new Uint8Array(2);view(h).setUint16(0,data.length,true);return concatBytes([h,data]);};
+    const byte=(name,n)=>concatBytes([Uint8Array.of(1),str(name),Uint8Array.of(n)]);
+    const string=(name,value)=>concatBytes([Uint8Array.of(8),str(name),str(value)]);
+    return concatBytes([byte('Slot',slot),byte('Count',count),string('Name',id),Uint8Array.of(2),str('Damage'),Uint8Array.of(0,0),byte('WasPickedUp',0),Uint8Array.of(0)]);
+  }
+  function insertPlainItems(raw,listName,items,destination){
+    const b=new Uint8Array(u8(raw)),r=parsePlayerNBT(b),list=r[listName];
+    if(!['Inventory','EnderChestInventory'].includes(listName)||list?.type!==9||(![0,10].includes(b[list.offset]))||(b[list.offset]===0&&list.value.length))fail('Lista de destino não reconhecida.');
+    const limit=listName==='Inventory'?36:27,slots=list.value.map(t=>t.value?.Slot);
+    if(slots.some(t=>!t||t.type!==1||t.value<0||t.value>=limit)||new Set(slots.map(t=>t.value)).size!==slots.length)fail('Slots de destino inválidos ou duplicados.');
+    if(!Array.isArray(items)||!items.length||items.length>limit)fail('Selecione itens válidos.');
+    const occupied=new Set(slots.map(t=>t.value)),free=Array.from({length:limit},(_,i)=>i).filter(i=>!occupied.has(i));
+    if(destination!==undefined){if(items.length!==1||!free.includes(destination))fail('O slot de destino precisa estar livre e ausente.');free.splice(0,free.length,destination);}
+    if(free.length<items.length)fail('Não há slots livres suficientes; nenhum item foi inserido.');
+    const inserts=items.map((x,i)=>makePlainItem(x.id,x.count,free[i]));
+    const out=concatBytes([b.subarray(0,list.end),...inserts,b.subarray(list.end)]);
+    out[list.offset]=10;view(out).setInt32(list.offset+1,list.value.length+items.length,true);parsePlayerNBT(out);return out;
+  }
+
   function editPlayerRecord(raw,edits){
     const b=new Uint8Array(u8(raw)),r=parsePlayerNBT(b),d=view(b);
     function write(t,value,types,min,max){
@@ -564,6 +616,7 @@ const Bridge = (() => {
         view(output).setInt32(list.offset+1,list.value.length+1,true);
       }else fail('Operação de inventário desconhecida.');
     }
+    if(edits.insert!==undefined){const e=edits.insert;if(edits.item!==undefined)fail('Faça a inserção em uma operação separada.');output=insertPlainItems(output,e.list,e.items,e.destination);}
     parsePlayerNBT(output);return output;
   }
   async function inspectLevelRecords(input,onProgress=()=>{}){
@@ -690,7 +743,7 @@ const Bridge = (() => {
     if(s.limited||!r||r.sequence!==expectedSeq)fail('Registro atual não confirmado. Nenhuma alteração aplicada.');
     if(s.db.logs.length!==1||s.db.logs[0].number!==s.db.state.log||!s.db.state.log||s.db.state.previous!==0||s.db.state.log>=s.db.state.next)fail('O banco precisa ter exatamente um WAL ativo reconhecido; edição recusada.');
     if(!Object.keys(edits||{}).length)fail('Nenhuma edição selecionada.');
-    const replacement=editPlayerRecord(r.raw,edits);if(replacement.every((v,i)=>v===r.raw[i]))fail('Nenhuma alteração efetiva.');
+    const replacement=editPlayerRecord(r.raw,edits);if(replacement.length===r.raw.length&&replacement.every((v,i)=>v===r.raw[i]))fail('Nenhuma alteração efetiva.');
     const seq=s.maxSeq+1;if(!Number.isSafeInteger(seq))fail('Sequência fora do limite.');
     const wal=s.db.logs[0],original=await wal.e.read(),updated=appendJournal(original,oneBatch(enc.encode(id),replacement,seq));
     if(updated.length>64*1048576)fail('WAL de saída acima do limite.');
@@ -703,6 +756,6 @@ const Bridge = (() => {
     return {bytes,sequence:seq,summary:v.summary,changedFile:wal.path.slice(s.root.length)};
   }
 
-  return {journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

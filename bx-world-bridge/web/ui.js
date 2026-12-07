@@ -6,7 +6,7 @@ let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
 let addonLibrary=[],levelScan=null,levelSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'3.1.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'3.2.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -88,6 +88,13 @@ function filterWorlds(){
 }
 $('world-search').addEventListener('input',()=>{filterWorlds();controls();});
 $('pause-transfer').addEventListener('click',()=>{if(uploadActive){pauseRequested=true;controls();status('Pausa solicitada. O bloco atual será confirmado antes de parar.');}});
+function fillCatalog(){
+  const items=Bridge.itemCatalog($('catalog-search').value);
+  options('catalog-item',items.map(x=>({id:x.id,max:x.max})),x=>x.id.replace('minecraft:','')+' · máximo '+x.max);
+  $('catalog-summary').textContent=items.length+' resultados · catálogo inicial de itens simples. Verifique a versão do jogo.';
+}
+$('catalog-search').addEventListener('input',fillCatalog);
+fillCatalog();
 function showPlayer(){
   const i=Number($('player-record').value),r=levelScan?.players[i];
   $('player-preview').textContent=r?JSON.stringify(r.summary,null,2):'Nenhum jogador legível encontrado nas tabelas examinadas.';
@@ -122,7 +129,9 @@ async function prepareRecord(apply,preview=false){
     if(level!==undefined)edits.level=level;if(progress!==undefined)edits.progress=progress;
     if(position.some(v=>v!==undefined)){if(position.some(v=>v===undefined))throw Error('Preencha X, Y e Z.');edits.position=position;}
     const index=num('index'),count=num('count'),ei=num('ench-index'),el=num('ench-level'),damage=num('damage'),destination=num('destination'),action=$('nbt-action').value||'edit';
-    if(action!=='edit'||[index,count,ei,el,damage,destination].some(v=>v!==undefined)){if(index===undefined)throw Error('Informe o índice do item mostrado no registro.');edits.item={list:$('nbt-list').value,index,action};if(damage!==undefined)edits.item.damage=damage;if(destination!==undefined)edits.item.destination=destination;if(count!==undefined)edits.item.count=count;if(ei!==undefined||el!==undefined){if(ei===undefined||el===undefined)throw Error('Informe índice e nível do encantamento.');edits.item.enchantment={index:ei,level:el};}}
+    if(action==='add'){const id=$('catalog-item').value;if(!id||count===undefined)throw Error('Selecione um item do catálogo e a quantidade.');if(index!==undefined||ei!==undefined||el!==undefined||damage!==undefined)throw Error('Limpe os campos de edição do item existente.');edits.insert={list:$('nbt-list').value,items:[{id,count}],destination};}
+    else if(action==='transfer'){if([index,count,ei,el,damage,destination].some(v=>v!==undefined))throw Error('Limpe os campos de edição antes de transferir.');const donor=$('inventory-donor').files[0];if(!donor)throw Error('Selecione o mundo de origem.');const r=await Bridge.inventoryDonor(await donor.arrayBuffer(),await levelSource.arrayBuffer(),$('nbt-list').value,message=>status(message));if(!r.items.length)throw Error('Nenhum item simples elegível na origem.');edits.insert={list:$('nbt-list').value,items:r.items};report.inventoryTransfer={items:r.items.length,skipped:r.skipped};}
+    else if(action!=='edit'||[index,count,ei,el,damage,destination].some(v=>v!==undefined)){if(index===undefined)throw Error('Informe o índice do item mostrado no registro.');edits.item={list:$('nbt-list').value,index,action};if(damage!==undefined)edits.item.damage=damage;if(destination!==undefined)edits.item.destination=destination;if(count!==undefined)edits.item.count=count;if(ei!==undefined||el!==undefined){if(ei===undefined||el===undefined)throw Error('Informe índice e nível do encantamento.');edits.item.enchantment={index:ei,level:el};}}
     if(preview){const raw=Bridge.editPlayerRecord(rec.raw,edits);$('player-preview').textContent=JSON.stringify(Bridge.playerSummary(raw),null,2);status('Prévia local; nenhuma alteração no mapa.');return;}
     if(apply){if(!levelScan.reconciled||rec.id!=='~local_player')throw Error('Selecione o jogador local em uma leitura reconciliada.');const copy=await Bridge.writePlayerCopy(await levelSource.arrayBuffer(),rec.id,rec.sequence,edits,message=>status(message));fileLink('edited-world-download',copy.bytes,'BX-mundo-editado.mcworld','application/zip');$('player-preview').textContent=JSON.stringify(copy.summary,null,2);status('Cópia editada e relida. Baixe e importe como novo mundo para testar no PS4. Original intacto.');return;}
     const raw=Bridge.editPlayerRecord(rec.raw,edits);fileLink('record-download',raw,'BX-player-copia.nbt','application/octet-stream');
@@ -222,7 +231,7 @@ $('updates-check').addEventListener('click',async()=>{
     const controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
     const response=await fetch('https://api.github.com/repos/CT7-BX/BX-CT7.github.io/releases?per_page=100',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
     if(!response.ok)throw Error('GitHub indisponível: '+response.status);
-    const list=await response.json(),current=[3,1,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+    const list=await response.json(),current=[3,2,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
     if(!Array.isArray(list))throw Error('Resposta inválida.');
     const releases=list.flatMap(r=>{const m=/^bx-world-bridge-v(\d+)\.(\d+)\.(\d+)-experimental$/.exec(r?.tag_name||'');if(!m||r.draft||!/classic/i.test(r.name||'')||!r.assets?.some(a=>a.state==='uploaded'&&a.name==='BX-World-Bridge-'+m.slice(1).join('.')+'.pkg'))return [];return [m.slice(1).map(Number)];}).sort((a,b)=>compare(b,a));
     $('updates-result').textContent=!releases.length?'Nenhuma release Classic verificável na resposta.':compare(releases[0],current)>0?'Nova versão Classic '+releases[0].join('.')+' disponível. Abra o histórico de releases para baixar.':'Nenhuma versão Classic mais nova encontrada.';
@@ -269,7 +278,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='3.1.0')throw new Error('Instale o PKG BX World Bridge 3.1.0 no PS4 para usar esta página.');
+    if(info.version!=='3.2.0')throw new Error('Instale o PKG BX World Bridge 3.2.0 no PS4 para usar esta página.');
     report.console=info;
     $('transfer-mode').disabled=!info.chunkBytes;
     $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';

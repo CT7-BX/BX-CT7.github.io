@@ -1,3 +1,13 @@
+# BX World Bridge 3.2.0 Classic — Inventory Expansion (experimental)
+
+- Searchable curated catalogue of simple vanilla items.
+- Insert new recognized items into available slots; support empty recognized inventory lists.
+- Copy eligible plain items from a same-version source world; preserve donor and recipient originals.
+- Reject collisions and unsupported metadata; re-read edited MCWORLD before output.
+- Fix equal-prefix comparison for changed record lengths.
+
+Full catalogue, terrain viewer, structure transfer, adaptive turbo, automatic texture optimization and larger maps not delivered. Physical PS4 tests pending.
+
 # BX World Bridge 3.1.0 Classic — Inventory & Stability (experimental)
 
 - Preview player edits without modifying the map.

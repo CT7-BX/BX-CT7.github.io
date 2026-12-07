@@ -1,14 +1,21 @@
 {
-  "version": "3.1.0",
-  "base": "3.0.0-classic",
+  "version": "3.2.0",
+  "base": "3.1.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
-  "scope": [
-    "preview edits",
-    "move/swap recognized slots",
-    "remove item",
-    "clone plain item",
-    "edit existing damage field"
+  "implemented": [
+    "curated item catalogue",
+    "insert plain items",
+    "same-version donor plain inventory copying",
+    "record length equality fix"
+  ],
+  "pending": [
+    "complete version-specific catalogue",
+    "terrain renderer",
+    "structure transfer",
+    "adaptive turbo",
+    "automatic texture optimization",
+    "larger maps"
   ],
   "limits": {
     "inputMiB": 320,

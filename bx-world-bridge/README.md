@@ -136,3 +136,7 @@ Strict CURRENT/MANIFEST and WAL reconciliation for supported classic LevelDB for
 ## 3.1.0 Classic — Inventory & Stability
 
 Experimental preview and structural operations on recognized Inventory/EnderChestInventory lists: remove, move/swap, clone simple vanilla items into an absent slot. Existing integer tag.Damage field editing, including zero for repair. Duplicate/invalid slots and unknown item layouts rejected; advanced items are not cloned. The original is retained, and 3.0.0 strict WAL writeback/re-read still applies. Tests use synthetic NBT; no physical PS4 validation. References: https://minecraft.wiki/w/Bedrock_Edition_level_format/Item_format and https://wiki.bedrock.dev/nbt/nbt-in-depth .
+
+## 3.2.0 Classic — Inventory Expansion (experimental)
+
+Searchable initial catalogue of 53 simple vanilla stackable identifiers; add recognized items to absent free slots; copy only recognized plain items between same-version worlds with a reconciled local-player record. No replacement or removal of donor items; reject insufficient space and unknown item types. Original source remains intact. Count limits enforced per supported item. Current official registry reference: https://learn.microsoft.com/en-us/minecraft/creator/reference/content/vanillalistingsreference/items?view=minecraft-bedrock-stable . This is not a complete version-specific registry. PS4 validation pending. Terrain rendering, structure transfer, adaptive turbo, automatic texture resizing and larger streaming worlds remain pending.

@@ -173,6 +173,17 @@ async function runBridgeTests(api, fs, folder) {
     const remove=api.playerSummary(api.editPlayerRecord(src,{item:{list:'Inventory',index:1,action:'remove'}}));
     check(remove.items.Inventory.length===1&&api.playerSummary(src).items.Inventory.length===2,'Remove only in copy');
     await rejects(()=>api.editPlayerRecord(src,{item:{list:'Inventory',index:0,action:'clone',destination:1}}),'slot ausente');
+    check(api.itemCatalog('diamond').some(i=>i.id==='minecraft:diamond'),'Catalogue search');
+    const inserted=api.editPlayerRecord(src,{insert:{list:'Inventory',items:[{id:'minecraft:diamond',count:32}],destination:2}});
+    const ni=api.playerSummary(inserted).items.Inventory;
+    check(ni.length===3&&ni[2].slot===2&&ni[2].name==='minecraft:diamond'&&ni[2].count===32,'Insert a new item into absent slot');
+    check(api.playerSummary(src).items.Inventory.length===2,'Insertion preserves source');
+    await rejects(()=>api.insertPlainItems(src,'Inventory',[{id:'minecraft:ender_pearl',count:64}],2),'não autorizado');
+    await rejects(()=>api.insertPlainItems(src,'Inventory',[{id:'minecraft:diamond',count:1}],1),'livre');
+    const donor=api.plainInventory(inserted,'Inventory');check(donor.items.length===1&&donor.items[0].id==='minecraft:diamond'&&donor.skipped===2,'Donor skips unrecognized items without deleting them');
+    const transfer=api.insertPlainItems(src,'Inventory',donor.items);check(api.playerSummary(transfer).items.Inventory[2].name==='minecraft:diamond','Transfer recognized donor item without overwriting recipient');
+    const empty=new Uint8Array(Buffer.concat([Buffer.from([10,0,0,9]),str('EnderChestInventory'),Buffer.from([0]),le(0),Buffer.from([0])]));
+    check(api.playerSummary(api.insertPlainItems(empty,'EnderChestInventory',[{id:'minecraft:apple',count:1}])).items.EnderChestInventory[0].slot===0,'Insert into empty TAG_End list');
   }
   {
   const dbMap=new Map(f);for(const key of [...dbMap.keys()])if(key.startsWith('db/'))dbMap.delete(key);
