@@ -79,23 +79,24 @@ class BXClient {
     const size=options.chunkBytes,fp=options.fingerprint||await Bridge.archiveFingerprint(bytes);
     if(size!==4*1048576||!bytes.size||!/^[a-f0-9]{8}$/.test(fp))throw new Error('Protocolo de blocos incompatível.');
     const key=encodeURIComponent(model)+'/'+id+'/'+fp+'/'+bytes.size;
-    let offset=0,failures=0,started=Date.now(),baseline=null,query=true,retries=0,acknowledged=0;
+    const ceiling=options.turbo&&[8*1048576,16*1048576].includes(options.maxChunkBytes)?options.maxChunkBytes:size;
+    let blockSize=ceiling,streak=0,offset=0,failures=0,started=Date.now(),baseline=null,query=true,retries=0,acknowledged=0;
     const getOffset=async()=>{const r=await this.request('transfer/'+key,{timeout:20000});if(!Number.isSafeInteger(r.confirmed)||r.confirmed<0||r.confirmed>bytes.size||(r.confirmed!==bytes.size&&r.confirmed%size))throw Error('Offset de confirmação inválido.');return r.confirmed;};
     while(true){
       try{
         if(query){const next=await getOffset();if(next<offset)throw Error('O console perdeu a confirmação anterior; confira o envio temporário.');offset=next;query=false;if(baseline===null){baseline=offset;started=Date.now();}}
         if(options.shouldPause?.()){const paused=new Error('Envio pausado no último bloco confirmado. Selecione o mesmo mapa e pressione importar para continuar.');paused.paused=true;paused.uncertain=true;paused.jobId=id;throw paused;}
         if(offset===bytes.size)break;
-        const block=bytes.slice(offset,Math.min(bytes.size,offset+size));
+        const block=bytes.slice(offset,Math.min(bytes.size,offset+blockSize));
         const crc=Bridge.crc32(new Uint8Array(await block.arrayBuffer())).toString(16).padStart(8,'0');
         const ack=await this.request('chunk/'+key+'/'+offset+'/'+crc,{method:'POST',body:block,timeout:180000});
         if(ack.confirmed!==offset+block.size)throw Error('Bloco não confirmado integralmente.');
-        offset=ack.confirmed;failures=0;acknowledged++;
+        offset=ack.confirmed;failures=0;acknowledged++;if(++streak>=3){blockSize=Math.min(ceiling,blockSize*2);streak=0;}
         const elapsed=Math.max(0.1,(Date.now()-started)/1000),rate=(offset-baseline)/1048576/elapsed,eta=rate>0?Math.ceil((bytes.size-offset)/1048576/rate):null;
-        this.progress({status:'receiving',confirmed:offset,total:bytes.size,retries,acknowledged,rate,progress:Math.round(30*offset/bytes.size),message:'Confirmados '+Math.round(100*offset/bytes.size)+'% · '+(offset/1048576).toFixed(1)+' / '+(bytes.size/1048576).toFixed(1)+' MiB · '+rate.toFixed(1)+' MiB/s'+(eta!==null?' · ~'+eta+' s restantes do envio':'')});
+        this.progress({status:'receiving',confirmed:offset,total:bytes.size,retries,acknowledged,rate,blockBytes:block.size,progress:Math.round(30*offset/bytes.size),message:'Confirmados '+Math.round(100*offset/bytes.size)+'% · '+(offset/1048576).toFixed(1)+' / '+(bytes.size/1048576).toFixed(1)+' MiB · '+rate.toFixed(1)+' MiB/s'+(eta!==null?' · ~'+eta+' s restantes do envio':'')});
       }catch(e){
         if(e.paused)throw e;
-        query=true;retries++;
+        query=true;retries++;blockSize=Math.max(size,blockSize/2);streak=0;
         if(++failures>=8){const err=new Error('Envio por blocos interrompido: '+e.message+'. Selecione o mesmo mapa e perfil para retomar; não descarte se desejar continuar.');err.jobId=id;err.uncertain=true;throw err;}
         this.progress({status:'receiving',confirmed:offset,total:bytes.size,retries,acknowledged,message:'Conexão instável; reconectando e consultando o último bloco confirmado ('+failures+'/8)…'});
         await this.delay(Math.min(15000,500*2**failures));

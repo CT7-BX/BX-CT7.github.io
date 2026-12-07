@@ -27,7 +27,7 @@ async function runBridgeTests(api, fs, folder) {
   await rejects(async()=>api.inspect(await read('two-worlds.mcworld'),s),'único mundo');
   await rejects(async()=>api.inspect(await read('bad-crc.mcworld'),s),'integridade');
   check(api.crc32(new TextEncoder().encode('123456789'))===0xcbf43926,'Known CRC32 vector');
-  check(api.limits.input===320*1048576&&api.limits.expanded===512*1048576,'New archive limits');
+  check(api.limits.input===384*1048576&&api.limits.expanded===512*1048576,'New archive limits');
   {
     const files=new Map([['large.bin',new Uint8Array(70*1048576)]]);
     files.get('large.bin')[70*1048576-1]=42;

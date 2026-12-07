@@ -1,3 +1,12 @@
+# BX World Bridge 3.3.0 Classic — Transfer Turbo (experimental)
+
+- Optional adaptive 4/8/16 MiB upload blocks with retries, pause, CRC and archive compression reuse.
+- 384 MiB input/backup cap; 512 MiB expanded remains.
+- Export recognized saved structure templates as MCSTRUCTURE (no arbitrary region copying).
+- Link to official Bedrock item reference; insertion catalogue unchanged.
+
+No physical PS4 validation, measured speed, detailed terrain or automatic texture optimization.
+
 # BX World Bridge 3.2.0 Classic — Inventory Expansion (experimental)
 
 - Searchable curated catalogue of simple vanilla items.

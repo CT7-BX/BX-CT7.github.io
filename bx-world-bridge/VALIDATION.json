@@ -1,24 +1,23 @@
 {
-  "version": "3.2.0",
-  "base": "3.1.0-classic",
+  "version": "3.3.0",
+  "base": "3.2.0-classic",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "implemented": [
-    "curated item catalogue",
-    "insert plain items",
-    "same-version donor plain inventory copying",
-    "record length equality fix"
+    "adaptive optional chunk sizes",
+    "384 MiB input cap",
+    "saved structure export",
+    "official item reference link"
   ],
   "pending": [
-    "complete version-specific catalogue",
+    "full insertable registry",
     "terrain renderer",
-    "structure transfer",
-    "adaptive turbo",
+    "structure import and arbitrary regions",
     "automatic texture optimization",
-    "larger maps"
+    "streaming GB maps"
   ],
   "limits": {
-    "inputMiB": 320,
+    "inputMiB": 384,
     "expandedMiB": 512
   }
 }

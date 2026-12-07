@@ -59,10 +59,13 @@ int bx_transfer_begin(const char* root,const char* id,const char* model,const ch
     int fd=open(part,O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW,0600);if(fd<0)return 0;
     int ok=!fsync(fd);if(close(fd))ok=0;return ok&&store(root,t);
 }
+int bx_transfer_block_size(uint64_t remaining,size_t n){
+    return n>0&&n<=BX_CHUNK_MAX&&(uint64_t)n<=remaining&&((uint64_t)n==remaining||n==BX_CHUNK_BYTES||n==2*BX_CHUNK_BYTES||n==4*BX_CHUNK_BYTES);
+}
 int bx_transfer_append(const char* root,bx_transfer* t,uint64_t offset,const unsigned char* data,size_t n,uint32_t crc){
     if(!valid(t)||offset!=t->confirmed||offset>=t->total||!data)return 0;
-    uint64_t remaining=t->total-offset;size_t expected=remaining<BX_CHUNK_BYTES?(size_t)remaining:BX_CHUNK_BYTES;
-    if(n!=expected||bx_transfer_crc(data,n)!=crc)return 0;
+    uint64_t remaining=t->total-offset;
+    if(!bx_transfer_block_size(remaining,n)||bx_transfer_crc(data,n)!=crc)return 0;
     char part[320];if(!path(part,sizeof(part),root,"upload.part"))return 0;
     int fd=open(part,O_WRONLY|O_NOFOLLOW);if(fd<0)return 0;
     struct stat st;int ok=!fstat(fd,&st)&&S_ISREG(st.st_mode)&&lseek(fd,(off_t)offset,SEEK_SET)==(off_t)offset&&put(fd,data,n)&&!fsync(fd);

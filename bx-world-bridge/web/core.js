@@ -2,7 +2,7 @@
 'use strict';
 const Bridge = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder('utf-8', {fatal:true});
-  const LIMIT = 512 * 1024 * 1024, FILE_LIMIT = 320 * 1024 * 1024;
+  const LIMIT = 512 * 1024 * 1024, FILE_LIMIT = 384 * 1024 * 1024;
   const fail = message => { throw new Error(message); };
   const u8 = value => value instanceof Uint8Array ? value : new Uint8Array(value);
   const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -30,7 +30,7 @@ const Bridge = (() => {
     if(p!==expected)fail('ZIP incompleto após descompactar.'); return out;
   }
   function openZip(input) {
-    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 320 MiB nesta versão.');
+    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 384 MiB nesta versão.');
     if(bytes.length<22)fail('Arquivo inválido: selecione um .mcworld ou ZIP.');
     let end=-1;
     for(let p=bytes.length-22;p>=Math.max(0,bytes.length-65557);p--)if(d.getUint32(p,true)===0x06054b50 && p+22+d.getUint16(p+20,true)===bytes.length){end=p;break;}
@@ -424,12 +424,12 @@ const Bridge = (() => {
     let reordered=null;
     if(options.reorderPack){if(options.enablePack||options.isolatePack||profile!=='original')fail('Use a alteração de ordem em uma cópia separada.');const id=String(options.reorderPack.id).toLowerCase(),direction=options.reorderPack.direction;files.set('world_resource_packs.json',enc.encode(JSON.stringify(reorderResource(audit,id,direction))));reordered={id,direction};}
     const bytes=zipStore(files,true);
-    if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 320 MiB no formato atual; não poderá ser importada por esta versão.');
+    if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 384 MiB no formato atual; não poderá ser importada por esta versão.');
     return {bytes,changes,recovery,isolated,activated,reordered,optimization,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'3.2.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'3.3.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {
@@ -525,6 +525,27 @@ const Bridge = (() => {
   // registry or a guarantee of support by a particular console build.
   const plainItems=Object.freeze('apple bread carrot potato beetroot cooked_beef cooked_chicken cooked_porkchop cooked_mutton cooked_rabbit wheat wheat_seeds beetroot_seeds pumpkin_seeds melon_seeds sugar paper book stick coal charcoal iron_ingot gold_ingot copper_ingot netherite_ingot diamond emerald lapis_lazuli redstone quartz amethyst_shard iron_nugget gold_nugget feather leather string bone flint clay_ball brick glowstone_dust glass_bottle egg snowball ender_pearl slime_ball honeycomb rabbit_hide rabbit_foot prismarine_shard prismarine_crystals nautilus_shell echo_shard'.split(' ').map(n=>Object.freeze({id:'minecraft:'+n,max:['egg','snowball','ender_pearl'].includes(n)?16:64})));
   const plainItemIndex=new Map(plainItems.map(x=>[x.id,x]));
+  // Saved structure templates only; not arbitrary chunk/region extraction.
+  async function savedStructures(input,onProgress=()=>{}){
+    const zip=openZip(input),root=worldRoot(zip),db=await resolveDatabase(zip,root),budget={bytes:256*1048576,blocks:50000},found=new Map();let total=0,records=0,walBytes=0;
+    function take(rec){
+      if(++records>2000000)fail('Limite de registros atingido.');
+      if(rec.key.length<18||rec.key.length>240)return;
+      let key;try{key=dec.decode(rec.key);}catch{return;}
+      if(!/^structuretemplate_[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(key)||key.includes('..'))return;
+      const prior=found.get(key);if(prior&&prior.seq===rec.seq){if(prior.type!==rec.type||(rec.type&&(!prior.raw||prior.raw.length!==rec.value.length||!prior.raw.every((x,i)=>x===rec.value[i]))))fail('Estruturas conflitantes na mesma sequência.');return;}
+      if(prior&&prior.seq>rec.seq)return;
+      const size=rec.type?rec.value.length:0;total+=size-(prior?.raw?.length||0);
+      if(size>2*1048576||total>16*1048576||(!prior&&found.size>=64))fail('Estruturas acima do limite de exportação.');
+      found.set(key,{seq:rec.seq,type:rec.type,raw:rec.type?new Uint8Array(rec.value):null});
+    }
+    if(db.tables.length>512||db.logs.length>128)fail('Banco acima do limite de leitura.');
+    let n=0;for(const {e} of db.tables){for await(const rec of tableRecords(await e.read(),budget))take(rec);if(++n%8===0)onProgress('Estruturas: '+n+' tabelas examinadas.');}
+    for(const {e} of db.logs){walBytes+=e.size;if(walBytes>64*1048576)fail('WAL acima do limite.');for(const b of journalRecords(await e.read()))for(const r of batchRecords(b))take(r);}
+    const out=[];
+    for(const [key,r] of found){if(r.type!==1||!r.raw)continue;try{const nbt=parsePlayerNBT(r.raw);if(nbt.format_version?.type!==3||nbt.size?.type!==9||nbt.structure?.type!==10)continue;const dims=nbt.size.value.map(t=>t.value);if(dims.length!==3||dims.some(x=>!Number.isInteger(x)||x<1||x>256))continue;out.push({key,dimensions:dims,raw:r.raw});}catch{}}
+    return out;
+  }
   function itemCatalog(query=''){
     const q=String(query).trim().toLowerCase().replace(/ /g,'_');return plainItems.filter(x=>x.id.includes(q));
   }
@@ -756,6 +777,6 @@ const Bridge = (() => {
     return {bytes,sequence:seq,summary:v.summary,changedFile:wal.path.slice(s.root.length)};
   }
 
-  return {itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
+  return {savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT}};
 })();
 

@@ -4,9 +4,9 @@ const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
-let addonLibrary=[],levelScan=null,levelSource=null;
+let addonLibrary=[],levelScan=null,levelSource=null,savedTemplates=[],structureSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'3.2.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'3.3.0',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -39,6 +39,8 @@ function pairControls(){
   $('export-record').disabled=busy||!levelScan?.players.length;
   $('apply-record').disabled=busy||!levelScan?.reconciled||levelScan?.players[Number($('player-record').value)]?.id!=='~local_player';
   $('preview-record').disabled=busy||!levelScan?.players.length;
+  $('structure-scan').disabled=busy||$('world').files.length!==1;
+  $('structure-export').disabled=busy||!savedTemplates.length;
   $('dimension-view').disabled=busy||!levelScan?.chunks.length;
   $('network-check').disabled=busy||!client;
   $('hash-map').disabled=busy||$('world').files.length!==1;
@@ -88,6 +90,18 @@ function filterWorlds(){
 }
 $('world-search').addEventListener('input',()=>{filterWorlds();controls();});
 $('pause-transfer').addEventListener('click',()=>{if(uploadActive){pauseRequested=true;controls();status('Pausa solicitada. O bloco atual será confirmado antes de parar.');}});
+$('world').addEventListener('change',()=>{savedTemplates=[];structureSource=null;$('structure-download').hidden=true;$('structure-summary').textContent='Selecione um mundo com estruturas salvas.';controls();});
+$('structure-scan').addEventListener('click',async()=>{
+  if(busy||$('world').files.length!==1)return;controls(true);savedTemplates=[];structureSource=null;$('structure-download').hidden=true;
+  try{const f=$('world').files[0];savedTemplates=await Bridge.savedStructures(await f.arrayBuffer(),message=>status(message));structureSource=f;
+    options('structure-select',savedTemplates.map((r,i)=>({id:String(i),name:r.key,dimensions:r.dimensions})),r=>r.name+' · '+r.dimensions.join(' × '));$('structure-select').value='0';
+    $('structure-summary').textContent=savedTemplates.length+' estruturas reconhecidas. Exportação de modelos já salvos, não de regiões arbitrárias.';status('Leitura de estruturas concluída.');
+  }catch(e){recordError(e);}finally{controls(false);}
+});
+$('structure-export').addEventListener('click',()=>{
+  if(busy||$('world').files[0]!==structureSource)return;const r=savedTemplates[Number($('structure-select').value)];if(!r)return;
+  fileLink('structure-download',r.raw,'BX-estrutura-'+String($('structure-select').value)+'.mcstructure','application/octet-stream');status('Estrutura salva exportada. A importação depende de ferramenta compatível com MCSTRUCTURE; ainda não é feita pelo BX.');
+});
 function fillCatalog(){
   const items=Bridge.itemCatalog($('catalog-search').value);
   options('catalog-item',items.map(x=>({id:x.id,max:x.max})),x=>x.id.replace('minecraft:','')+' · máximo '+x.max);
@@ -231,7 +245,7 @@ $('updates-check').addEventListener('click',async()=>{
     const controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
     const response=await fetch('https://api.github.com/repos/CT7-BX/BX-CT7.github.io/releases?per_page=100',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
     if(!response.ok)throw Error('GitHub indisponível: '+response.status);
-    const list=await response.json(),current=[3,2,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
+    const list=await response.json(),current=[3,3,0],compare=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;};
     if(!Array.isArray(list))throw Error('Resposta inválida.');
     const releases=list.flatMap(r=>{const m=/^bx-world-bridge-v(\d+)\.(\d+)\.(\d+)-experimental$/.exec(r?.tag_name||'');if(!m||r.draft||!/classic/i.test(r.name||'')||!r.assets?.some(a=>a.state==='uploaded'&&a.name==='BX-World-Bridge-'+m.slice(1).join('.')+'.pkg'))return [];return [m.slice(1).map(Number)];}).sort((a,b)=>compare(b,a));
     $('updates-result').textContent=!releases.length?'Nenhuma release Classic verificável na resposta.':compare(releases[0],current)>0?'Nova versão Classic '+releases[0].join('.')+' disponível. Abra o histórico de releases para baixar.':'Nenhuma versão Classic mais nova encontrada.';
@@ -246,7 +260,8 @@ async function importOne(input,name,fromBackup=false){
   const isolateLegacySky=!!$('isolate-sky')?.checked&&!fromBackup;
   const profile=fromBackup?'original':($('performance-profile').value||'original');
   const chunkBytes=$('transfer-mode').value==='legacy'?0:(report.console?.chunkBytes||0);
-  const compact=$('transfer-mode').value==='compact'&&!!chunkBytes;
+  const turbo=$('transfer-mode').value==='turbo'&&!!chunkBytes;
+  const compact=($('transfer-mode').value==='compact'||turbo)&&!!chunkBytes;
   const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile,!!chunkBytes,compact);
   const archiveCRC=chunkBytes?await Bridge.archiveFingerprint(packet.body):'';
   const fingerprint=chunkBytes?['chunk-v2',archiveCRC,packet.body.size,model,isolateLegacySky?'sky-safe':'original',profile].join(':'):Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original')+':'+profile;
@@ -267,7 +282,7 @@ async function importOne(input,name,fromBackup=false){
   report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,performance:packet.result.performance,archiveBytes:packet.body.size,compressionReuse:compact,status:'pending'});
   try{
     pauseRequested=false;uploadActive=!!chunkBytes;controls(true);
-    const result=await client.install(model,job,packet.body,{recoverOnly:recovery,chunkBytes,fingerprint:archiveCRC,shouldPause:()=>pauseRequested});
+    const result=await client.install(model,job,packet.body,{recoverOnly:recovery,chunkBytes,fingerprint:archiveCRC,turbo,maxChunkBytes:report.console?.maxChunkBytes,shouldPause:()=>pauseRequested});
     lastContext.status='complete';saveContext();
     Object.assign(report.results[report.results.length-1],{status:result.status,saveId:result.saveId});
     return {result,warnings:packet.result.warnings};
@@ -278,10 +293,10 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='3.2.0')throw new Error('Instale o PKG BX World Bridge 3.2.0 no PS4 para usar esta página.');
+    if(info.version!=='3.3.0')throw new Error('Instale o PKG BX World Bridge 3.3.0 no PS4 para usar esta página.');
     report.console=info;
     $('transfer-mode').disabled=!info.chunkBytes;
-    $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';
+    $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis; Turbo adaptável até 16 MiB nesta versão. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
     await lists();$('connected').hidden=false;
@@ -331,7 +346,7 @@ $('test-map').addEventListener('click',async()=>{
   try{
     for(const file of Array.from($('world').files)){
       try{
-        if(file.size>Bridge.limits.input)throw new Error('Arquivo acima de 320 MiB.');
+        if(file.size>Bridge.limits.input)throw new Error('Arquivo acima de 384 MiB.');
         const info=await Bridge.inspectMap(await file.arrayBuffer(),message=>status(message));
         checks.push({file:file.name,ok:true,...info});
         if($('world').files.length===1)setIsolation(file,[...info.performance.isolation.map(p=>({...p,action:'disable'})),...info.addons.packs.filter(p=>info.addons.activationCandidates.includes(p.id)).map(p=>({...p,action:'enable'}))]);

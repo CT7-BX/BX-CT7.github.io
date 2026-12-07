@@ -34,7 +34,7 @@ async function runUITests(fs,vm,platform,root) {
       if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
-      if(route==='info')return json({ok:true,version:'3.2.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
+      if(route==='info')return json({ok:true,version:'3.3.0',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='fscheck')return json({ok:true,passed:true,stage:'complete',errno:0});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
@@ -108,6 +108,12 @@ async function runUITests(fs,vm,platform,root) {
   const chunkClient=new t.Client(key,{delay:async()=>{},fetch:async(path,opts)=>{const route=path.slice(('/api/'+key+'/').length);let result;if(route.startsWith('job/'))result={ok:true,found:false};else if(route.startsWith('transfer/')){statusCalls++;result={ok:true,confirmed};}else if(route.startsWith('chunk/')){const pieces=route.split('/'),offset=Number(pieces[5]);offsets.push(offset);check(offset===confirmed,'Only the next confirmed block is sent');confirmed+=opts.body.size;if(!dropped){dropped=true;throw Error('response lost after durable write');}result={ok:true,confirmed};}else if(route.startsWith('commit/')){commits++;result={ok:true,status:'complete',installed:true};}else throw Error(route);return {ok:true,headers:{get:()=> 'application/json'},json:async()=>result};}});
   await chunkClient.install(model,'c'.repeat(32),body,{chunkBytes:4*1048576,fingerprint:'deadbeef'});
   check(offsets.length===2&&offsets[0]===0&&offsets[1]===4*1048576&&commits===1&&statusCalls===2,'Lost acknowledgement resumes next block; status queried only initially and after error');
+  const sizes=[];let turboConfirmed=0,lost=false;const turboBody=new Blob([new Uint8Array(20*1048576+7)]);
+  const turboClient=new t.Client(key,{delay:async()=>{},fetch:async(path,opts)=>{const route=path.slice(('/api/'+key+'/').length);let r;
+    if(route.startsWith('job/'))r={ok:true,found:false};else if(route.startsWith('transfer/'))r={ok:true,confirmed:turboConfirmed};else if(route.startsWith('chunk/')){sizes.push(opts.body.size);if(!lost){lost=true;throw Error('simulated network failure');}turboConfirmed+=opts.body.size;r={ok:true,confirmed:turboConfirmed};}else if(route.startsWith('commit/'))r={ok:true,status:'complete',installed:true};else throw Error(route);
+    return {ok:true,headers:{get:()=> 'application/json'},json:async()=>r};}});
+  await turboClient.install(model,'e'.repeat(32),turboBody,{chunkBytes:4*1048576,maxChunkBytes:16*1048576,turbo:true,fingerprint:'deadbeef'});
+  check(sizes[0]===16*1048576&&sizes[1]===8*1048576&&turboConfirmed===turboBody.size,'Turbo shrinks after connection failure and completes');
   const stagedClient=new t.Client(key,{fetch:async(path)=>{check(path.endsWith('/transfer-status'),'Staging lookup route');return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,found:true,confirmed:4*1048576,total:4*1048576+7})};}});
   check((await stagedClient.staged()).found,'Server staging can be discovered independently of browser');
   let pausedPosts=0;const pausedClient=new t.Client(key,{delay:async()=>{},fetch:async(path)=>{if(path.includes('/chunk/'))pausedPosts++;const value=path.includes('/job/')?{ok:true,found:false}:{ok:true,confirmed:0};return {ok:true,headers:{get:()=> 'application/json'},json:async()=>value};}});
