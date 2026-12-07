@@ -205,7 +205,10 @@ def check_minimal_host():
     check(len(re.findall(r'src="\./includes/js/site-status\.js\?bxv=[a-f0-9]{16}"', html)) == 1,
           'Release status script missing or duplicated')
     check("width:max-content" not in css, "Unsupported legacy width remains in minimal CSS")
-    check("flex-direction:row!important" in css,
+    hen_options = re.search(r"#choosejb-initial\s*>\s*div\s*\{([^}]*)\}", css)
+    check(hen_options is not None and bool(re.search(
+          r"(?:flex-direction\s*:\s*row|flex-flow\s*:\s*row\s+wrap)\s*!important",
+          hen_options.group(1))),
           "HEN option layout may inherit a conflicting mobile flex direction")
     manifests = list((SITE / "includes/caches/manifest").glob("*.manifest"))
     check(bool(manifests), "No offline cache manifests generated")
