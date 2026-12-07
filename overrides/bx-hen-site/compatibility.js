@@ -62,6 +62,7 @@
      ['Plataforma',ps4?'PS4':'Navegador externo'],
      ['Firmware informado',fw],
      ['Alvo 13.53',fw==='13.53'?'corresponde':'não confirmado'],
+     ['Firmware 14.04',fw==='14.04'?'reconhecido (informativo); desbloqueio não validado':'não identificado nesta sessão'],
      ['localStorage',testStorage('localStorage')],
      ['sessionStorage',testStorage('sessionStorage')],
      ['Canvas 2D',testCanvas()],
