@@ -1,8 +1,8 @@
 {
-  "version": "0.3.3",
+  "version": "0.3.4",
   "format_checks": "pending CI",
-  "controller_checks": "pending CI; pairing, revocation and model diagnostics",
-  "native_metadata_checks": "pending CI",
+  "controller_checks": "pending CI",
+  "native_layout_checks": "pending CI: flat, nested, fallback, ambiguity, symlink, invalid header",
   "build": "pending CI",
   "ps4_execution": "not tested",
   "minecraft_load": "not tested",
@@ -10,6 +10,5 @@
     "inputMiB": 256,
     "expandedMiB": 512,
     "templateMiB": 32
-  },
-  "native_pairing_checks": "pending CI: token storage, cap, revoke, path validation"
+  }
 }

@@ -90,19 +90,106 @@ static int safe_rel(const char* p)
 static int add_tree(zip_t* z,const char* base,const char* rel,unsigned depth,int compression)
 {if(depth>32)return 0;char path[512];if(snprintf(path,sizeof(path),"%s%s",base,rel)>=(int)sizeof(path))return 0;struct stat s;if(lstat(path,&s))return 0;if(S_ISREG(s.st_mode)){zip_source_t* source=zip_source_file(z,path,0,0);if(!source)return 0;zip_int64_t i=zip_file_add(z,rel,source,ZIP_FL_ENC_UTF_8);if(i<0){zip_source_free(source);return 0;}return zip_set_file_compression(z,i,compression,compression==ZIP_CM_DEFLATE?6:0)==0;}if(!S_ISDIR(s.st_mode))return 0;DIR* d=opendir(path);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char child[256];int n=snprintf(child,sizeof(child),"%s%s%s",rel,*rel?"/":"",e->d_name);if(n<0||n>=(int)sizeof(child)||!safe_rel(child)||!add_tree(z,base,child,depth+1,compression))ok=0;}closedir(d);return ok;}
 
+/* Discover a single Bedrock world inside the mounted save, without following symlinks. */
+typedef struct {
+    char root[181],level[181];
+    unsigned visited,dirs,levels,invalid,errors,matches,limited;
+    uint64_t size;
+} bx_layout;
+static uint32_t layout_le32(const unsigned char* p)
+{return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
+static int layout_level(const char* path,uint64_t* size)
+{
+    struct stat st;
+    if(lstat(path,&st))return errno==ENOENT?0:-1;
+    if(!S_ISREG(st.st_mode)||st.st_size<12||st.st_size>16*1024*1024)return -1;
+    unsigned char b[9];FILE* f=fopen(path,"rb");if(!f)return -1;
+    int ok=fread(b,1,sizeof(b),f)==sizeof(b);fclose(f);
+    if(!ok||b[8]!=10||8ULL+layout_le32(b+4)!=(uint64_t)st.st_size)return -1;
+    *size=(uint64_t)st.st_size;return 1;
+}
+static int layout_join(char* dst,size_t cap,const char* a,const char* b)
+{int n=snprintf(dst,cap,"%s%s",a,b);return n>=0&&(size_t)n<cap;}
+static void layout_scan(const char* base,const char* rel,unsigned depth,bx_layout* r)
+{
+    if(depth>12||r->visited>=12000){r->limited=1;return;}
+    if(r->matches>1||r->limited)return;
+    char dir[512],path[512],candidate[181];
+    if(!layout_join(dir,sizeof(dir),base,rel)){r->limited=1;return;}
+    DIR* d=opendir(dir);if(!d){r->errors++;return;}r->dirs++;
+    uint64_t size=0;int current=0,old=0;
+    if(layout_join(path,sizeof(path),dir,"level.dat"))current=layout_level(path,&size);
+    else r->limited=1;
+    if(current!=0)r->levels++;
+    if(current<0)r->invalid++;
+    if(current!=1){
+        if(layout_join(path,sizeof(path),dir,"level.dat_old"))old=layout_level(path,&size);
+        else r->limited=1;
+        if(old!=0)r->levels++;
+        if(old<0)r->invalid++;
+    }
+    if(current==1||old==1){
+        const char* name=current==1?"level.dat":"level.dat_old";
+        struct stat db;
+        int db_ok=layout_join(path,sizeof(path),dir,"db")&&!lstat(path,&db)&&S_ISDIR(db.st_mode);
+        if(db_ok&&layout_join(path,sizeof(path),dir,"db/CURRENT")&&regular_file(path)
+           &&layout_join(candidate,sizeof(candidate),rel,name)&&safe_rel(candidate)){
+            r->matches++;
+            if(r->matches==1){snprintf(r->root,sizeof(r->root),"%s",rel);snprintf(r->level,sizeof(r->level),"%s",candidate);r->size=size;}
+        }else r->invalid++;
+    }
+    struct dirent* e;
+    while(!r->limited&&r->matches<2){
+        errno=0;e=readdir(d);if(!e){if(errno)r->errors++;break;}
+        if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
+        if(++r->visited>12000){r->limited=1;break;}
+        if(!strcmp(e->d_name,"sce_sys")||!strcmp(e->d_name,"db"))continue;
+        if(!layout_join(candidate,sizeof(candidate),rel,e->d_name)||!safe_rel(candidate)||
+           !layout_join(path,sizeof(path),base,candidate)){r->limited=1;break;}
+        struct stat st;if(lstat(path,&st)){r->errors++;continue;}
+        if(!S_ISDIR(st.st_mode))continue;
+        size_t n=strlen(candidate);if(n+1>=sizeof(candidate)){r->limited=1;break;}
+        candidate[n]='/';candidate[n+1]=0;
+        layout_scan(base,candidate,depth+1,r);
+    }
+    closedir(d);
+}
+static int layout_find(const char* base,bx_layout* r)
+{
+    memset(r,0,sizeof(*r));layout_scan(base,"",0,r);
+    return r->matches==1&&!r->limited&&!r->errors;
+}
+/* The archive is normalized for the existing browser parser. */
+static int layout_zip_level(zip_t* z,const char* base,const bx_layout* r)
+{
+    char path[512];if(!layout_join(path,sizeof(path),base,r->level))return 0;
+    zip_source_t* source=zip_source_file(z,path,0,0);if(!source)return 0;
+    zip_int64_t i=zip_file_add(z,"level.dat",source,ZIP_FL_ENC_UTF_8);
+    if(i<0){zip_source_free(source);return 0;}
+    if(zip_set_file_compression(z,i,ZIP_CM_DEFLATE,6))return 0;
+    char* desc=strdup(r->level);if(!desc)return 0;
+    source=zip_source_buffer(z,desc,strlen(desc),1);
+    if(!source){free(desc);return 0;}
+    i=zip_file_add(z,"bx-model-layout.txt",source,ZIP_FL_ENC_UTF_8);
+    if(i<0){zip_source_free(source);return 0;}
+    return 1;
+}
+static char layout_error[256];
 static int tree_size(const char* base,unsigned depth,uint64_t* total,unsigned* count);
 /* NULL means success. Always unmount, including on metadata and ZIP errors. */
-static const char* template_zip(save_entry_t* model,const char* dst)
+static const char* template_zip(save_entry_t* model,const char* dst,bx_layout* layout)
 {
     char mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],base[256],path[512];
     if(!orbis_SaveMount(model,ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY,mount))
         return "MODELO_MONTAGEM: Nao foi possivel montar o save. Feche o Minecraft e selecione um mundo novo.";
     snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);
     const char* err=NULL;struct stat st;uint64_t total=0;unsigned count=0;
-    snprintf(path,sizeof(path),"%slevel.dat",base);
-    if(lstat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<12||st.st_size>16*1024*1024)
-        err="MODELO_LEVEL: level.dat ausente, ilegivel ou invalido.";
-    else total=(uint64_t)st.st_size;
+    if(!layout_find(base,layout)){
+        snprintf(layout_error,sizeof(layout_error),"MODELO_LEVEL: pastas=%u entradas=%u level=%u invalidos=%u candidatos=%u erros=%u limite=%u. %s",
+            layout->dirs,layout->visited,layout->levels,layout->invalid,layout->matches,layout->errors,layout->limited,
+            layout->matches>1?"Mais de um mundo encontrado.":layout->limited?"Busca limitada; estrutura nao reconhecida.":layout->errors?"Falha de acesso ao save.":"Nenhum level valido junto de db/CURRENT.");
+        err=layout_error;
+    }else total=layout->size;
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",base);
     if(!err&&(!regular_file(path)||stat(path,&st)||st.st_size<=0||st.st_size>65536))
         err="MODELO_SFO: param.sfo ausente ou invalido.";
@@ -118,7 +205,7 @@ static const char* template_zip(save_entry_t* model,const char* dst)
         if(!z)err="MODELO_ZIP: falha ao criar arquivo temporario.";
     }
     if(z){
-        if(!add_tree(z,base,"level.dat",0,ZIP_CM_DEFLATE)||!add_tree(z,base,"sce_sys",0,ZIP_CM_DEFLATE))
+        if(!layout_zip_level(z,base,layout)||!add_tree(z,base,"sce_sys",0,ZIP_CM_DEFLATE))
             err="MODELO_LEITURA: falha ao ler arquivos do modelo.";
         if(err)zip_discard(z);
         else if(zip_close(z)){zip_discard(z);err="MODELO_ZIP: falha ao finalizar o ZIP de metadados.";}
@@ -154,8 +241,8 @@ static int patch_metadata(const char* path,const char* new_id,uint32_t blocks)
  if(ok){/* keep SFO data_len consistent for the rewritten directory */uint32_t kt=le32(b+8),count=le32(b+16);for(uint32_t i=0;i<count;i++){unsigned char* e=b+20+i*16;if(!strcmp((char*)b+kt+le16(e),"SAVEDATA_DIRECTORY"))put32(e+4,strlen(new_id)+1);}f=fopen(path,"wb");if(!f)ok=0;else{ok=write_all(f,b,n)&&!fflush(f)&&!fsync(fileno(f));if(fclose(f))ok=0;}}
  free(b);return ok;}
 
-static int copy_tree(const char* src,const char* dst,unsigned depth)
-{if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char a[512],b[512];if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}struct stat st;if(lstat(a,&st))ok=0;else if(S_ISREG(st.st_mode))ok=copy_checked(a,b);else if(S_ISDIR(st.st_mode)){strlcat(a,"/",sizeof(a));strlcat(b,"/",sizeof(b));ok=mkdirs(b)>=0&&copy_tree(a,b,depth+1);}else ok=0;}closedir(d);return ok;}
+static int copy_tree(const char* src,const char* dst,unsigned depth,int skip_sony)
+{if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(skip_sony&&depth==0&&!strcmp(e->d_name,"sce_sys")))continue;char a[512],b[512];if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}struct stat st;if(lstat(a,&st))ok=0;else if(S_ISREG(st.st_mode))ok=copy_checked(a,b);else if(S_ISDIR(st.st_mode)){strlcat(a,"/",sizeof(a));strlcat(b,"/",sizeof(b));ok=mkdirs(b)>=0&&copy_tree(a,b,depth+1,skip_sony);}else ok=0;}closedir(d);return ok;}
 static void remove_job(const char* root,unsigned depth)
 {if(depth>32||strncmp(root,BX_ROOT "jobs/",strlen(BX_ROOT "jobs/")))return;DIR* d=opendir(root);if(!d)return;struct dirent* e;while((e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char p[512];if(snprintf(p,sizeof(p),"%s%s",root,e->d_name)>=(int)sizeof(p))continue;struct stat s;if(lstat(p,&s))continue;if(S_ISDIR(s.st_mode)){strlcat(p,"/",sizeof(p));remove_job(p,depth+1);rmdir(p);}else unlink(p);}closedir(d);}
 
@@ -196,17 +283,17 @@ static int files_equal(const char* a,const char* b)
     do{n=fread(xb,1,sizeof(xb),x);m=fread(yb,1,sizeof(yb),y);if(n!=m||memcmp(xb,yb,n)){ok=0;break;}}while(n);
     if(ferror(x)||ferror(y))ok=0;fclose(x);fclose(y);return ok;
 }
-static int verify_tree(const char* src,const char* dst,unsigned depth)
+static int verify_tree(const char* src,const char* dst,unsigned depth,int skip_sony)
 {
     if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;
     struct dirent* e;int ok=1;
     while(ok&&(e=readdir(d))){
-        if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
+        if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(skip_sony&&depth==0&&!strcmp(e->d_name,"sce_sys")))continue;
         char a[512],b[512];struct stat st,other;
         if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}
         if(lstat(a,&st)||lstat(b,&other)){ok=0;break;}
         if(S_ISREG(st.st_mode))ok=S_ISREG(other.st_mode)&&st.st_size==other.st_size&&files_equal(a,b);
-        else if(S_ISDIR(st.st_mode)&&S_ISDIR(other.st_mode)){strlcat(a,"/",sizeof(a));strlcat(b,"/",sizeof(b));ok=verify_tree(a,b,depth+1);}
+        else if(S_ISDIR(st.st_mode)&&S_ISDIR(other.st_mode)){strlcat(a,"/",sizeof(a));strlcat(b,"/",sizeof(b));ok=verify_tree(a,b,depth+1,skip_sony);}
         else ok=0;
     }
     closedir(d);return ok;
@@ -264,7 +351,7 @@ static int validate_world(const char* stage,const char* local_model)
     for(size_t i=9;i<n;i++)if(!isdigit((unsigned char)manifest[i]))return 0;
     snprintf(path,sizeof(path),"%sdb/%s",stage,manifest);return regular_file(path);
 }
-static int install_new(const char* stage,uint64_t total,save_entry_t* model,char* id,size_t id_size)
+static int install_new(const char* stage,uint64_t total,save_entry_t* model,const bx_layout* layout,char* id,size_t id_size)
 {
     char random[17],key[256],mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],target[256],path[512];
     if(!random_hex(random,5))return 0;
@@ -278,13 +365,18 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,char
     if(!patch_metadata(path,id,save.blocks)||!bx_state_update(BX_CREATING,0,total,NULL,id))return 0;
     if(!orbis_SaveMount(&save,ORBIS_SAVE_DATA_MOUNT_MODE_RDWR|ORBIS_SAVE_DATA_MOUNT_MODE_CREATE2|ORBIS_SAVE_DATA_MOUNT_MODE_COPY_ICON,mount))return 0;
     snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,mount);
-    int ok=bx_state_update(BX_COPYING,0,total,NULL,id)&&copy_tree(stage,target,0);
-    if(ok)ok=bx_state_update(BX_VERIFYING,total,total,NULL,id)&&verify_tree(stage,target,0);
+    char world_target[512],meta_source[512],meta_target[512];
+    int ok=layout_join(world_target,sizeof(world_target),target,layout->root)
+        &&layout_join(meta_source,sizeof(meta_source),stage,"sce_sys/")
+        &&layout_join(meta_target,sizeof(meta_target),target,"sce_sys/");
+    if(ok)ok=bx_state_update(BX_COPYING,0,total,NULL,id)&&mkdirs(world_target)>=0
+        &&mkdirs(meta_target)>=0&&copy_tree(stage,world_target,0,1)&&copy_tree(meta_source,meta_target,0,0);
+    if(ok)ok=bx_state_update(BX_VERIFYING,total,total,NULL,id)&&verify_tree(stage,world_target,0,1)&&verify_tree(meta_source,meta_target,0,0);
     if(ok)ok=bx_state_update(BX_FINALIZING,total,total,NULL,id);
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",target);
     sfo_patch_t patch={.user_id=apollo_config.user_id,.account_id=apollo_config.account_id,.psid=(uint8_t*)apollo_config.psid,.directory=id};
     if(ok)ok=patch_sfo(path,&patch)>=0;
-    char name[256]="Mundo BX";snprintf(path,sizeof(path),"%slevelname.txt",target);FILE* f=fopen(path,"rb");
+    char name[256]="Mundo BX";snprintf(path,sizeof(path),"%slevelname.txt",world_target);FILE* f=fopen(path,"rb");
     if(f){size_t n=fread(name,1,sizeof(name)-1,f);name[n]=0;fclose(f);for(char* p=name;*p;p++)if((unsigned char)*p<32)*p=' ';}
     if(ok)ok=orbis_UpdateSaveParams(&save,"Minecraft",name,"Importado pelo BX World Bridge",0);
     if(ok){char a[512],b[512];snprintf(a,sizeof(a),"%ssce_sys/icon0.png",target);snprintf(b,sizeof(b),SAVE_ICON_PATH_HDD "%s/%s_icon0.png",apollo_config.user_id,BX_TITLE,id);if(regular_file(a))ok=copy_checked(a,b);}
@@ -341,7 +433,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.3\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"0.3.4\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -385,7 +477,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.3\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"0.3.4\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"history"))return history_reply(res);
@@ -429,7 +521,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     snprintf(stage,sizeof(stage),"%sfiles/",job);snprintf(modelzip,sizeof(modelzip),"%smodel.zip",job);
     if(mkdirs(stage)<0){answer=is_import?import_error(res,id,"Falha ao criar a pasta de trabalho."):error_reply(res,"Falha na pasta de trabalho.");goto cleanup;}
     if(is_template){
-        const char* err=template_zip(model,modelzip);
+        bx_layout layout;const char* err=template_zip(model,modelzip,&layout);
         if(!err){
             FILE* f=fopen(modelzip,"rb");
             if(f){
@@ -455,23 +547,22 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     if(!bx_state_update(BX_PREPARING,0,total,NULL,NULL)){
         answer=import_error(res,id,"Falha ao registrar preparacao do modelo.");goto cleanup;
     }
-    const char* template_error=template_zip(model,modelzip);
+    bx_layout layout;const char* template_error=template_zip(model,modelzip,&layout);
     if(template_error){answer=import_error(res,id,template_error);goto cleanup;}
-    char levelcopy[512],mobile[512];snprintf(levelcopy,sizeof(levelcopy),"%smobile-level.dat",job);snprintf(mobile,sizeof(mobile),"%slevel.dat",stage);
-    if(!copy_checked(mobile,levelcopy)){answer=import_error(res,id,"Falha ao preservar os dados do mapa.");goto cleanup;}
-    uint64_t model_size;
-    if(!extract_checked(modelzip,stage,&model_size,0)||!copy_checked(levelcopy,mobile)){
-        answer=import_error(res,id,"Falha ao preparar os metadados locais.");goto cleanup;
-    }
-    char model_level[512];snprintf(model_level,sizeof(model_level),"%sconsole-level.dat",job);
-    /* Compare the mobile header against the separately extracted console header. */
-    zip_t* mz=zip_open(modelzip,ZIP_RDONLY,NULL);zip_file_t* ml=mz?zip_fopen(mz,"level.dat",0):NULL;
-    FILE* mf=ml?fopen(model_level,"wb"):NULL;int header_ok=mf!=NULL;unsigned char buffer[8192];zip_int64_t got=0;
-    if(mf){while((got=zip_fread(ml,buffer,sizeof(buffer)))>0)if(!write_all(mf,buffer,got)){header_ok=0;break;}if(got<0)header_ok=0;if(fclose(mf))header_ok=0;}
-    if(ml)zip_fclose(ml);if(mz)zip_close(mz);
+    /* Keep the imported world separate from the normalized metadata archive. */
+    char modelstage[512],model_level[512],meta_src[512],meta_dst[512];
+    uint64_t model_size=0;
+    int header_ok=layout_join(modelstage,sizeof(modelstage),job,"model/")
+        &&layout_join(model_level,sizeof(model_level),modelstage,"level.dat")
+        &&layout_join(meta_src,sizeof(meta_src),modelstage,"sce_sys/")
+        &&layout_join(meta_dst,sizeof(meta_dst),stage,"sce_sys/")
+        &&mkdirs(modelstage)>=0&&extract_checked(modelzip,modelstage,&model_size,0)
+        &&mkdirs(meta_dst)>=0&&copy_tree(meta_src,meta_dst,0,0);
+    unsigned actual_files=0;total=0;
+    if(header_ok)header_ok=tree_size(stage,0,&total,&actual_files);
     if(!header_ok||!validate_world(stage,model_level)){answer=import_error(res,id,"Mapa Bedrock invalido ou formato mais novo que o modelo.");goto cleanup;}
     char new_id[64];
-    if(!install_new(stage,total,model,new_id,sizeof(new_id))){answer=import_error(res,id,"Falha ao criar, verificar ou desmontar o novo save. Confira o historico antes de repetir.");goto cleanup;}
+    if(!install_new(stage,total,model,&layout,new_id,sizeof(new_id))){answer=import_error(res,id,"Falha ao criar, verificar ou desmontar o novo save. Confira o historico antes de repetir.");goto cleanup;}
     if(!bx_state_update(BX_COMPLETE,total,total,NULL,new_id)){
         answer=import_error(res,id,"O save pode ter sido gravado, mas o registro falhou. Confira o Minecraft.");goto cleanup;
     }
@@ -504,7 +595,7 @@ void bx_world_open(list_t* saves)
     if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 0.3.3 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    show_message("BX World Bridge 0.3.4 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
 }

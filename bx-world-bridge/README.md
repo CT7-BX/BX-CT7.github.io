@@ -1,4 +1,4 @@
-# BX World Bridge 0.3.3
+# BX World Bridge 0.3.4
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -42,7 +42,7 @@ Se o resultado permanecer desconhecido, confira o jogo antes de iniciar outra tr
 
 ## Diagnóstico do modelo
 
-Use Testar leitura do modelo antes de enviar um mapa. Erros distinguem montagem, level.dat, param.sfo, keystone, limite, leitura, criação ZIP, desmontagem e envio. Metadados são compactados com Deflate e limitados a 32 MiB; o save original não é editado pelo teste. Feche o Minecraft e tente um mundo novo se a montagem falhar.
+Use Testar leitura do modelo antes de enviar um mapa. A busca no save montado encontra um único level.dat válido junto de db/CURRENT na raiz ou em subpastas; usa level.dat_old apenas como referência quando o atual não passa na validação estrutural. A busca tem limite de 12 níveis e 12.000 entradas, não segue links simbólicos e rejeita candidatos múltiplos ou falhas de acesso. O diagnóstico mostra contagens e, em caso de sucesso, caminho, tamanho e versão. A gravação em novo save mantém a pasta encontrada e sce_sys na raiz. Outros arquivos específicos de uma estrutura desconhecida não são reproduzidos; compatibilidade no jogo continua experimental. Erros distinguem montagem, level.dat, param.sfo, keystone, limite, leitura, criação ZIP, desmontagem e envio. Metadados são compactados com Deflate e limitados a 32 MiB; o save original não é editado pelo teste. Feche o Minecraft e tente um mundo novo se a montagem falhar.
 
 ## Limites e estado real
 
@@ -64,7 +64,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.33. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.34. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 

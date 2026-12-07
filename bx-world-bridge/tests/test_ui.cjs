@@ -34,7 +34,7 @@ async function runUITests(fs,vm,platform,root) {
       if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
-      if(route==='info')return json({ok:true,version:'0.3.3',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
+      if(route==='info')return json({ok:true,version:'0.3.4',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
       if(route==='backups')return json({ok:true,backups:stored});
@@ -82,7 +82,7 @@ async function runUITests(fs,vm,platform,root) {
   t=setup();t.node('key').value='invalid';await t.click('connect');check(t.requests.length===0,'Invalid credentials never start an operation');
   const persist=new Map(),paired=new Set();
   t=setup('success',persist,paired);await connect(t);await t.click('test-model');
-  check(t.node('status').textContent.includes('Modelo lido com sucesso'),'Model diagnostic reads real fixture');
+  check(t.node('status').textContent.includes('Modelo lido com sucesso')&&t.node('status').textContent.includes('world/level.dat_old'),'Model diagnostic exposes discovered path and fallback');
   t.node('pair-name').value='PS4 Quarto';await t.click('save-pair');check(persist.has('bx-pair-v1')&&paired.size===1,'Explicit opt-in persists a distinct credential');check(JSON.parse(persist.get('bx-pair-v1')).name==='PS4 Quarto','Initial console nickname preserved');
   t.node('pair-name').value='PS4 Sala';await t.click('rename-pair');check(JSON.parse(persist.get('bx-pair-v1')).name==='PS4 Sala','Console nickname persists');
   t=setup('success',persist,paired);await t.ready;check(!t.node('connected').hidden&&t.requests[0].path.includes('b'.repeat(32)),'Reload reconnects automatically with saved credential');

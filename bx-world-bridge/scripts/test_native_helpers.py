@@ -95,3 +95,46 @@ with tempfile.TemporaryDirectory(prefix='bx-pair-') as td:
     subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(tmp/'pair.c'),'-o',str(binary)],check=True)
     subprocess.run([str(binary),str(directory)],check=True)
     print('Native pairing storage, admission limit, path validation and revocation passed; PS4 transport not executed.')
+
+# Real native directory scanner: flat, nested, validated fallback, ambiguity and symlink rejection.
+layout_code=source[source.index('typedef struct {\n    char root[181]'):source.index('/* The archive is normalized')]
+regular_code=source[source.index('static int regular_file('):source.index('/* Each trusted browser')]
+layout_host='''#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <errno.h>
+#include <dirent.h>
+#include <sys/stat.h>
+'''+regular_code+path_code+layout_code+'''
+int main(int argc,char** argv){
+ if(argc!=2)return 3;
+ bx_layout r;if(!layout_find(argv[1],&r))return 2;
+ puts(r.level);return 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='bx-layout-') as td:
+    tmp=Path(td);(tmp/'layout.c').write_text(layout_host);binary=tmp/'layout-test'
+    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(tmp/'layout.c'),'-o',str(binary)],check=True)
+    import shutil
+    base=tmp/'save';base.mkdir()
+    # Minimal structurally valid Bedrock header and root compound.
+    payload=b'\\x0a\\x00\\x00\\x00';level=struct.pack('<II',10,len(payload))+payload
+    def create(rel='',old=False):
+        p=base/rel;(p/'db').mkdir(parents=True,exist_ok=True);(p/'db/CURRENT').write_text('MANIFEST-000001\\n')
+        (p/('level.dat_old' if old else 'level.dat')).write_bytes(level)
+    def check_layout(expected=None):
+        r=subprocess.run([str(binary),str(base)+'/'],capture_output=True,text=True)
+        assert r.returncode==(0 if expected is not None else 2),(r.returncode,r.stderr)
+        if expected is not None:assert r.stdout.strip()==expected,r.stdout
+    def reset():
+        shutil.rmtree(base);base.mkdir()
+    check_layout();create();check_layout('level.dat');reset()
+    create('worlds/slot');check_layout('worlds/slot/level.dat');reset()
+    create('world',True);(base/'world/level.dat').write_bytes(b'bad');check_layout('world/level.dat_old');reset()
+    create('a');create('b');check_layout();reset()
+    outside=tmp/'outside';(outside/'db').mkdir(parents=True);(outside/'db/CURRENT').write_text('x');(outside/'level.dat').write_bytes(level)
+    (base/'link').symlink_to(outside,target_is_directory=True);check_layout();reset()
+    (base/'level.dat').write_bytes(level);check_layout();reset()
+    create('world');(base/'world/level.dat').write_bytes(struct.pack('<II',10,999)+payload);check_layout()
+    print('Native world layout tests passed (flat/nested/fallback/ambiguous/symlink/invalid).')

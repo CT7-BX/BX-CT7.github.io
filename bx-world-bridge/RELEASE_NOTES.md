@@ -1,3 +1,10 @@
+# BX World Bridge 0.3.4 — localização do mundo (experimental)
+
+- Busca limitada e segura de level.dat e alternativa level.dat_old junto de db/CURRENT, inclusive em subpastas; rejeita ambiguidades e erros de acesso.
+- Exibe caminho, tamanho e versão do modelo, ou contagens e motivo da busca malsucedida.
+- Normaliza o arquivo de referência para validação e grava o novo mundo na pasta encontrada, com sce_sys na raiz. Não edita o original.
+- Mantém pareamento, limites e interface. Sem confirmação de compatibilidade real com Minecraft 26.34 até teste físico.
+
 # BX World Bridge 0.3.3 — modelo e pareamento (experimental)
 
 - Pareamento opcional persistente, credencial individual, reconexão no mesmo endereço, nome local, revogação individual e revogação geral usando o código atual do PS4.

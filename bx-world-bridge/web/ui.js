@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 const phaseLabels={receiving:'Recebendo arquivos',validating:'Conferindo arquivos',preparing:'Preparando o modelo',creating:'Criando o novo save',copying:'Gravando arquivos',verifying:'Conferindo a cópia gravada',finalizing:'Finalizando e desmontando',complete:'Concluído',error:'Falha',interrupted:'Interrompido',checking:'Conferindo o resultado'};
 let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,models=[],backups=[],lastJob='',mobileURL='',lastContext=null;
-let report={tool:'BX World Bridge',version:'0.3.3',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'0.3.4',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(sessionStorage.getItem('bx-last-context')||'null');}catch{}
 let savedPair=null;
@@ -84,7 +84,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='0.3.3')throw new Error('Instale o PKG BX World Bridge 0.3.3 no PS4 para usar esta página.');
+    if(info.version!=='0.3.4')throw new Error('Instale o PKG BX World Bridge 0.3.4 no PS4 para usar esta página.');
     report.console=info;
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
@@ -134,10 +134,12 @@ $('test-model').addEventListener('click',async()=>{
   try{const bytes=await client.request('template/'+encodeURIComponent($('model').value),{timeout:180000});
     const zip=Bridge.openZip(bytes),level=zip.entries.get('level.dat'),sfo=zip.entries.get('sce_sys/param.sfo');
     if(!level||!sfo||!zip.entries.get('sce_sys/keystone')?.size)throw new Error('Modelo incompleto: faltam metadados obrigatórios.');
-    Bridge.levelMeta(await level.read());
+    const meta=Bridge.levelMeta(await level.read());
+    const layout=zip.entries.get('bx-model-layout.txt');
+    const levelPath=layout?new TextDecoder().decode(await layout.read()):'level.dat';
     if(Bridge.parseSFO(await sfo.read()).get('TITLE_ID')?.text!=='CUSA00265')throw new Error('O modelo pertence a outro jogo.');
-    report.modelCheck={ok:true,model:$('model').value,bytes:bytes.byteLength};
-    status('Modelo lido com sucesso. '+(bytes.byteLength/1048576).toFixed(2)+' MiB de metadados.');
+    report.modelCheck={ok:true,model:$('model').value,bytes:bytes.byteLength,levelPath,levelBytes:level.size,storageVersion:meta.storage,worldVersion:meta.meta.lastOpenedWithVersion};
+    status('Modelo lido com sucesso. '+(bytes.byteLength/1048576).toFixed(2)+' MiB de metadados.\nArquivo: '+levelPath+' ('+level.size+' bytes)\nVersão do mundo: '+(meta.meta.lastOpenedWithVersion||[]).join('.')+(levelPath.endsWith('level.dat_old')?'\nUsando cópia anterior validada apenas como referência.':''));
   }catch(e){report.modelCheck={ok:false,model:$('model').value,error:e.message};recordError(e);}finally{controls(false);}
 });
 $('refresh').addEventListener('click',async()=>{if(busy||!client)return;controls(true);try{await lists();status('Listas atualizadas.');}catch(e){recordError(e);}finally{controls(false);}});
