@@ -190,6 +190,8 @@ static const char* template_zip(save_entry_t* model,const char* dst,bx_layout* l
             layout->matches>1?"Mais de um mundo encontrado.":layout->limited?"Busca limitada; estrutura nao reconhecida.":layout->errors?"Falha de acesso ao save.":"Nenhum level valido junto de db/CURRENT.");
         err=layout_error;
     }else total=layout->size;
+    snprintf(path,sizeof(path),"%ssce_sys",base);
+    if(!err&&(lstat(path,&st)||!S_ISDIR(st.st_mode)))err="MODELO_SFO: pasta sce_sys ausente ou invalida.";
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",base);
     if(!err&&(!regular_file(path)||stat(path,&st)||st.st_size<=0||st.st_size>65536))
         err="MODELO_SFO: param.sfo ausente ou invalido.";
@@ -242,7 +244,7 @@ static int patch_metadata(const char* path,const char* new_id,uint32_t blocks)
  free(b);return ok;}
 
 static int copy_tree(const char* src,const char* dst,unsigned depth,int skip_sony)
-{if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(skip_sony&&depth==0&&!strcmp(e->d_name,"sce_sys")))continue;char a[512],b[512];if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}struct stat st;if(lstat(a,&st))ok=0;else if(S_ISREG(st.st_mode))ok=copy_checked(a,b);else if(S_ISDIR(st.st_mode)){strlcat(a,"/",sizeof(a));strlcat(b,"/",sizeof(b));ok=mkdirs(b)>=0&&copy_tree(a,b,depth+1,skip_sony);}else ok=0;}closedir(d);return ok;}
+{if(depth>32)return 0;DIR* d=opendir(src);if(!d)return 0;struct dirent* e;int ok=1;while(ok&&(e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(skip_sony&&depth==0&&!strcmp(e->d_name,"sce_sys")))continue;char a[512],b[512];if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}struct stat st;if(lstat(a,&st))ok=0;else if(S_ISREG(st.st_mode))ok=copy_checked(a,b);else if(S_ISDIR(st.st_mode)){ok=strlcat(a,"/",sizeof(a))<sizeof(a)&&strlcat(b,"/",sizeof(b))<sizeof(b)&&mkdirs(b)>=0&&copy_tree(a,b,depth+1,skip_sony);}else ok=0;}closedir(d);return ok;}
 static void remove_job(const char* root,unsigned depth)
 {if(depth>32||strncmp(root,BX_ROOT "jobs/",strlen(BX_ROOT "jobs/")))return;DIR* d=opendir(root);if(!d)return;struct dirent* e;while((e=readdir(d))){if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;char p[512];if(snprintf(p,sizeof(p),"%s%s",root,e->d_name)>=(int)sizeof(p))continue;struct stat s;if(lstat(p,&s))continue;if(S_ISDIR(s.st_mode)){strlcat(p,"/",sizeof(p));remove_job(p,depth+1);rmdir(p);}else unlink(p);}closedir(d);}
 
@@ -293,7 +295,7 @@ static int verify_tree(const char* src,const char* dst,unsigned depth,int skip_s
         if(snprintf(a,sizeof(a),"%s%s",src,e->d_name)>=(int)sizeof(a)||snprintf(b,sizeof(b),"%s%s",dst,e->d_name)>=(int)sizeof(b)){ok=0;break;}
         if(lstat(a,&st)||lstat(b,&other)){ok=0;break;}
         if(S_ISREG(st.st_mode))ok=S_ISREG(other.st_mode)&&st.st_size==other.st_size&&files_equal(a,b);
-        else if(S_ISDIR(st.st_mode)&&S_ISDIR(other.st_mode)){strlcat(a,"/",sizeof(a));strlcat(b,"/",sizeof(b));ok=verify_tree(a,b,depth+1,skip_sony);}
+        else if(S_ISDIR(st.st_mode)&&S_ISDIR(other.st_mode)){ok=strlcat(a,"/",sizeof(a))<sizeof(a)&&strlcat(b,"/",sizeof(b))<sizeof(b)&&verify_tree(a,b,depth+1,skip_sony);}
         else ok=0;
     }
     closedir(d);return ok;
@@ -351,6 +353,24 @@ static int validate_world(const char* stage,const char* local_model)
     for(size_t i=9;i<n;i++)if(!isdigit((unsigned char)manifest[i]))return 0;
     snprintf(path,sizeof(path),"%sdb/%s",stage,manifest);return regular_file(path);
 }
+/* Reject destination paths that would truncate before allocating a new save. */
+static int install_paths_fit(const char* src,size_t prefix,unsigned depth)
+{
+    if(depth>32||prefix>=511)return 0;
+    DIR* d=opendir(src);if(!d)return 0;
+    int ok=1;struct dirent* e;
+    while(ok){
+        errno=0;e=readdir(d);if(!e){if(errno)ok=0;break;}
+        if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")||(depth==0&&!strcmp(e->d_name,"sce_sys")))continue;
+        char path[512];struct stat st;size_t len=strlen(e->d_name);
+        if(prefix+len>=511||!layout_join(path,sizeof(path),src,e->d_name)||lstat(path,&st)){ok=0;break;}
+        if(S_ISDIR(st.st_mode)){
+            size_t n=strlen(path);if(n+1>=sizeof(path)){ok=0;break;}path[n]='/';path[n+1]=0;
+            ok=install_paths_fit(path,prefix+len+1,depth+1);
+        }else if(!S_ISREG(st.st_mode))ok=0;
+    }
+    closedir(d);return ok;
+}
 static int install_new(const char* stage,uint64_t total,save_entry_t* model,const bx_layout* layout,char* id,size_t id_size)
 {
     char random[17],key[256],mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],target[256],path[512];
@@ -358,6 +378,8 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,cons
     snprintf(id,id_size,"BedrockWorld%s%s",random,strrchr(model->dir_name,'@'));
     snprintf(key,sizeof(key),SAVES_PATH_HDD "%s/%s.bin",apollo_config.user_id,BX_TITLE,id);
     if(access(key,F_OK)==0)return 0;
+    int target_len=snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,id);
+    if(target_len<0||(size_t)target_len>=sizeof(target)||!install_paths_fit(stage,(size_t)target_len+strlen(layout->root),0))return 0;
     save_entry_t save={0};save.title_id=BX_TITLE;save.dir_name=id;
     save.blocks=(uint32_t)((total+32*1024*1024+BX_MAX_FILES*4096ULL+32767)/32768);
     save.flags=SAVE_FLAG_PS4|SAVE_FLAG_HDD;save.type=FILE_TYPE_PS4;

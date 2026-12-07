@@ -90,6 +90,11 @@ async function runUITests(fs,vm,platform,root) {
   t=setup('success',persist,paired);await connect(t);await t.click('save-pair');await connect(t);await t.click('revoke-pairs');
   check(!persist.has('bx-pair-v1')&&paired.size===0,'Session code revokes every remembered device');
   t=setup('model-error');await connect(t);await t.click('test-model');check(t.node('status').textContent.includes('MODELO_MONTAGEM'),'Distinct mount diagnostic reaches browser');
+  t=setup('success',persist,paired);await connect(t);await t.click('save-pair');
+  paired.clear();t=setup('success',persist,paired);await t.ready;
+  check(t.node('connected').hidden&&t.node('status').className==='error','Revoked saved credentials never open dashboard');
+  await connect(t);check(!t.node('connected').hidden,'Current console code restores access after revoked automatic pairing');
+  await t.click('revoke-pairs');check(!persist.has('bx-pair-v1'),'Revoke clears stale browser state');
   let injectedCalls=0;
   const injected=new t.Client(key,{fetch:async(path,options)=>{injectedCalls++;return {ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true,path,method:options.method})};}});
   const injectedResult=await injected.request('info');

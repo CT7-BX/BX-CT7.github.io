@@ -76,3 +76,5 @@ GPL-3.0-or-later; os créditos e licenças da base e dependências são preserva
 - https://github.com/BlameItOnKirby/minecraft-mcworld-to-ps4
 
 Projeto independente, sem vínculo com Mojang, Microsoft ou Sony.
+
+A suíte 0.3.4 inclui casos determinísticos adicionais de profundidade, links simbólicos, cabeçalhos truncados, múltiplos candidatos e estruturas aleatórias, além de reconexão com credencial revogada. Os testes de host não substituem o console.

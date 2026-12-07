@@ -119,11 +119,14 @@ with tempfile.TemporaryDirectory(prefix='bx-layout-') as td:
     import shutil
     base=tmp/'save';base.mkdir()
     # Minimal structurally valid Bedrock header and root compound.
-    payload=b'\\x0a\\x00\\x00\\x00';level=struct.pack('<II',10,len(payload))+payload
+    payload=bytes.fromhex('0a000000');level=struct.pack('<II',10,len(payload))+payload
     def create(rel='',old=False):
-        p=base/rel;(p/'db').mkdir(parents=True,exist_ok=True);(p/'db/CURRENT').write_text('MANIFEST-000001\\n')
+        p=base/rel;(p/'db').mkdir(parents=True,exist_ok=True);(p/'db/CURRENT').write_text('MANIFEST-000001\n')
         (p/('level.dat_old' if old else 'level.dat')).write_bytes(level)
+    checks=0
     def check_layout(expected=None):
+        global checks
+        checks+=1
         r=subprocess.run([str(binary),str(base)+'/'],capture_output=True,text=True)
         assert r.returncode==(0 if expected is not None else 2),(r.returncode,r.stderr)
         if expected is not None:assert r.stdout.strip()==expected,r.stdout
@@ -137,4 +140,25 @@ with tempfile.TemporaryDirectory(prefix='bx-layout-') as td:
     (base/'link').symlink_to(outside,target_is_directory=True);check_layout();reset()
     (base/'level.dat').write_bytes(level);check_layout();reset()
     create('world');(base/'world/level.dat').write_bytes(struct.pack('<II',10,999)+payload);check_layout()
-    print('Native world layout tests passed (flat/nested/fallback/ambiguous/symlink/invalid).')
+    reset();create('world');(base/'world/level.dat_old').write_bytes(level);check_layout('world/level.dat')
+    reset();create('world');(base/'world/level.dat').unlink();(base/'world/level.dat').symlink_to(outside/'level.dat');check_layout()
+    reset();create('world');shutil.rmtree(base/'world/db');(base/'world/db').symlink_to(outside/'db',target_is_directory=True);check_layout()
+    reset();create('world');(base/'world/db/CURRENT').unlink();(base/'world/db/CURRENT').symlink_to(outside/'db/CURRENT');check_layout()
+    reset();create('world');(base/'world/level.dat').write_bytes(struct.pack('<II',10,len(payload))+bytes.fromhex('03000000'));check_layout()
+    reset();create('/'.join(['d']*12));check_layout('/'.join(['d']*12)+'/level.dat')
+    reset();create('/'.join(['d']*13));check_layout()
+    reset();create('world');(base/'world'/'noise').mkdir();check_layout('world/level.dat')
+    reset();create('world');(base/'world'/('a'*181)).mkdir();check_layout()
+    reset();create('world');(base/'world'/'sce_sys').mkdir();(base/'world'/'sce_sys'/'level.dat').write_bytes(level);check_layout('world/level.dat')
+    reset();create('world');(base/'world'/'db'/'level.dat').write_bytes(level);check_layout('world/level.dat')
+    rng=random.Random(3434)
+    for i in range(64):
+        reset()
+        rel='/'.join('slot_'+str(rng.randrange(100000)) for _ in range(rng.randrange(1,10)))
+        fallback=i%3==0
+        create(rel,fallback)
+        for j in range(rng.randrange(1,10)):(base/('unrelated_'+str(j))).mkdir()
+        if i%8==0:create('second');check_layout()
+        elif i%8==1:(base/rel/('level.dat_old' if fallback else 'level.dat')).write_bytes(level[:-1]);check_layout()
+        else:check_layout(rel+'/'+('level.dat_old' if fallback else 'level.dat'))
+    print(f'{checks} native world layout tests passed (flat/nested/fallback/ambiguous/symlink/depth/invalid/random).')
