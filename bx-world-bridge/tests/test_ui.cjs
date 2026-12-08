@@ -33,7 +33,7 @@ async function runUITests(fs,vm,platform,root) {
       requests.push({method:opts.method||'GET',path});
       const token=path.split('/')[2],route=path.slice(('/api/'+token+'/').length);
       if(token!==key&&!paired.has(token))return {ok:false};
-      if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
+      if(route==='pair'&&token===key){const credential=(paired.has('b'.repeat(32))?'c':'b').repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
       if(route==='info')return json({ok:true,version:mode==='recovery-console'?'3.5.1':consoleVersion,firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
@@ -103,6 +103,9 @@ async function runUITests(fs,vm,platform,root) {
   t.node('pair-name').value='PS4 Quarto';await t.click('save-pair');check(persist.has('bx-pair-v1')&&paired.size===1,'Explicit opt-in persists a distinct credential');check(JSON.parse(persist.get('bx-pair-v1')).name==='PS4 Quarto','Initial console nickname preserved');
   t.node('pair-name').value='PS4 Sala';await t.click('rename-pair');check(JSON.parse(persist.get('bx-pair-v1')).name==='PS4 Sala','Console nickname persists');
   t=setup('success',persist,paired);await t.ready;check(!t.node('connected').hidden&&t.requests[0].path.includes('b'.repeat(32)),'Reload reconnects automatically with saved credential');
+  check(!t.node('connect-saved').hidden&&!t.node('connect-saved').disabled,'Saved console shows its own connection button');
+  t.node('key').value='incorrect manual input';await t.click('connect-saved');
+  check(!t.node('connected').hidden&&t.requests.at(-1).path.includes('b'.repeat(32)),'Saved button ignores the code field');
   await t.click('forget-pair');check(!persist.has('bx-pair-v1')&&paired.size===0,'Forget revokes server token and local credential');
   t=setup('success',persist,paired);await connect(t);await t.click('save-pair');await connect(t);await t.click('revoke-pairs');
   check(!persist.has('bx-pair-v1')&&paired.size===0,'Session code revokes every remembered device');
@@ -111,7 +114,12 @@ async function runUITests(fs,vm,platform,root) {
   paired.clear();t=setup('success',persist,paired);await t.ready;
   check(t.node('connected').hidden&&t.node('status').className==='error','Revoked saved credentials never open dashboard');
   await connect(t);check(!t.node('connected').hidden,'Current console code restores access after revoked automatic pairing');
-  await t.click('revoke-pairs');check(!persist.has('bx-pair-v1'),'Revoke clears stale browser state');
+  check(!t.node('save-pair').disabled,'Current session can replace a stale saved pairing');
+  await t.click('save-pair');
+  check(paired.size===1&&t.node('key').value==='','Replacing stale pairing refreshes browser credentials');
+  t=setup('success',persist,paired);await t.ready;
+  check(!t.node('connected').hidden,'Replacement reconnects without the current code');
+  await connect(t);await t.click('revoke-pairs');check(!persist.has('bx-pair-v1'),'Revoke clears stale browser state');
   t=setup('model-error');await connect(t);await t.select();await t.click('test-map');
   check(t.sends===0&&t.node('status').textContent.includes('Estrutura válida'),'Map preflight works despite inaccessible console model');
   check(t.node('isolation-copy').disabled,'Unknown active pack blocks isolation in UI');

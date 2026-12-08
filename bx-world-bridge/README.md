@@ -1,4 +1,4 @@
-# BX World Bridge 4.1.0 Candidate
+# BX World Bridge 4.1.1 Candidate
 
 O pré-lançamento inclui duas variantes para teste físico. **Safe** faz uma sondagem mínima de startup com ícone próprio. **Legacy** mantém o receptor clássico e o editor atualizado. Veja a [comparação, os checkpoints e a sequência de teste](DIAGNOSTICS.md).
 
@@ -74,7 +74,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote Legacy tem identificação BXWB00001 e versão 04.10. Para o pacote Safe, limpe o build Legacy com `make clean` e execute `prepare.py APOLLO_CHECKOUT --safe` antes de compilar. O Safe usa BXWB00002. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote Legacy tem identificação BXWB00001 e versão 04.11. Para o pacote Safe, limpe o build Legacy com `make clean` e execute `prepare.py APOLLO_CHECKOUT --safe` antes de compilar. O Safe usa BXWB00002. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 

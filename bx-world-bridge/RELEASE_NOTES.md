@@ -1,5 +1,5 @@
-## BX World Bridge 4.1.0 Candidate
+## BX World Bridge 4.1.1 Candidate
 
-Aceita mapas de entrada de até 1,5 GiB com até 2 GiB expandidos. O modo de mapas grandes lê o índice por trechos e reaproveita os dados comprimidos. A preparação local mantém ou remove os packs incorporados. A instalação exige que a cópia final caiba em 944 MiB descompactados, incluindo metadados. Use o perfil Original para importar arquivos grandes.
+Use **Conectar ao PS4 salvo** no mesmo navegador e endereço para entrar sem digitar o código. Se o pareamento foi revogado, entre com o código atual e escolha **Atualizar pareamento salvo**. A reconexão automática continua disponível.
 
-O receptor clássico verifica o ZIP ao extrair e mantém Turbo desativado. Os limites dos editores avançados são mantidos. A capacidade efetiva em PS4 físico depende do espaço livre e segue pendente de teste.
+Esta candidata preserva os limites de mapas da 4.1.0. Teste físico pendente.

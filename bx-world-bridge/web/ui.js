@@ -6,20 +6,27 @@ let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
 let addonLibrary=[],levelScan=null,levelSource=null,savedTemplates=[],structureSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'4.1.0-candidate',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'4.1.1-candidate',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
 try{const p=JSON.parse(localStorage.getItem('bx-pair-v1')||'null');if(p&&/^[a-f0-9]{32}$/.test(p.credential))savedPair=p;}catch{}
 function savePair(value){
-  savedPair=value;
-  try{if(value)localStorage.setItem('bx-pair-v1',JSON.stringify(value));else localStorage.removeItem('bx-pair-v1');return true;}catch{return false;}
+  try{
+    if(value)localStorage.setItem('bx-pair-v1',JSON.stringify(value));
+    else localStorage.removeItem('bx-pair-v1');
+    savedPair=value;
+    return true;
+  }catch{return false;}
 }
 $('pair-name').value=savedPair?.name||'Meu PS4';
 function pairControls(){
   $('saved-console').textContent=savedPair?'Console salvo: '+savedPair.name:'Nenhum console salvo neste navegador.';
+  $('connect-saved').hidden=!savedPair;
+  $('connect-saved').disabled=busy||!savedPair;
   $('forget-pair').hidden=!savedPair;
-  $('save-pair').disabled=busy||!client||!report.console?.pairingSession||!!savedPair;
+  $('save-pair').textContent=savedPair?'Atualizar pareamento salvo':'Salvar este PS4';
+  $('save-pair').disabled=busy||!client||!report.console?.pairingSession;
   $('revoke-pairs').disabled=busy||!client||!report.console?.pairingSession;
   $('test-model').disabled=busy||!client||!models.length;
   $('test-map').disabled=busy||!$('world').files.length;
@@ -391,12 +398,12 @@ async function importOne(input,name,fromBackup=false,mapIndex=null){
     return {result,warnings:packet.result.warnings};
   }catch(e){lastContext.status=e.uncertain||e.unknown?'uncertain':'error';saveContext();report.results[report.results.length-1].status=lastContext.status;throw e;}finally{uploadActive=false;pauseRequested=false;controls();}
 }
-async function connectConsole(token,automatic=false){
+async function connectConsole(token,usingSaved=false){
   if(busy)return;controls(true);client=null;$('connected').hidden=true;
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(![report.version,'4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
+    if(![report.version,'4.1.0-candidate','4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
     report.console=info;
     if(!info.chunkBytes){$('transfer-mode').value='legacy';if(lastContext?.transport==='chunk'){try{localStorage.setItem('bx-previous-chunk-context',JSON.stringify(lastContext));}catch{}lastContext=null;}}
     $('transfer-mode').disabled=!info.chunkBytes;
@@ -405,12 +412,16 @@ async function connectConsole(token,automatic=false){
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
     await lists();$('connected').hidden=false;
     status(models.length?'PS4 conectado. Escolha os mapas ou um backup.':'Nenhum mundo CUSA00265 encontrado. Crie um no Minecraft e atualize a lista.');
-  }catch(e){client=null;if(automatic){status('Não foi possível reconectar ao console salvo. Digite o código atual do PS4 para entrar novamente.',true);}else recordError(e);}finally{controls(false);}
+  }catch(e){client=null;if(usingSaved){status('A conexão com o PS4 salvo falhou. Confira se o BX está aberto e tente Conectar ao PS4 salvo. Se continuar falhando, entre com o código atual e atualize o pareamento.',true);}else recordError(e);}finally{controls(false);}
 }
 $('connect').addEventListener('click',()=>connectConsole($('key').value.trim().toLowerCase()));
+$('connect-saved').addEventListener('click',()=>{
+  if(savedPair)return connectConsole(savedPair.credential,true);
+});
 $('save-pair').addEventListener('click',async()=>{
-  if(busy||!client||!report.console?.pairingSession||savedPair)return;
+  if(busy||!client||!report.console?.pairingSession)return;
   controls(true);
+  const previous=savedPair;
   try{
     const data=await client.request('pair',{method:'POST',body:new Uint8Array(0)});
     if(!/^[a-f0-9]{32}$/.test(data.credential||''))throw new Error('Credencial de pareamento inválida.');
@@ -418,10 +429,14 @@ $('save-pair').addEventListener('click',async()=>{
     const name=$('pair-name').value.trim().slice(0,50)||'Meu PS4';
     if(!savePair({credential:data.credential,name})){
       try{await next.request('forget',{method:'POST',body:new Uint8Array(0)});}catch{}
-      savedPair=null;throw new Error('O navegador não permitiu salvar o pareamento.');
+      throw new Error('O navegador não permitiu salvar o pareamento.');
     }
     client=next;report.console.pairingSession=false;$('key').value='';
-    status('PS4 salvo. A reconexão será automática ao abrir este endereço.');
+    if(previous&&previous.credential!==data.credential){
+      const old=new BXClient(previous.credential);
+      try{await old.request('forget',{method:'POST',body:new Uint8Array(0),timeout:5000});}catch{}
+    }
+    status('PS4 salvo. Use Conectar ao PS4 salvo neste navegador e no mesmo endereço.');
   }catch(e){recordError(e);}finally{controls(false);}
 });
 $('rename-pair').addEventListener('click',()=>{
@@ -566,3 +581,6 @@ try{const mode=localStorage.getItem('bx-theme');if(mode==='light'||mode==='dark'
 try{const saved=JSON.parse(localStorage.getItem('bx-error-history')||'[]');if(Array.isArray(saved)){report.errors=saved.filter(e=>typeof e?.at==='string'&&typeof e?.message==='string').slice(-30);$('error-center').textContent=report.errors.map(e=>e.at+' · '+e.message).join('\n');}}catch{}
 controls(false);
 const autoConnect=savedPair&&!$('key').value?connectConsole(savedPair.credential,true):Promise.resolve();
+window.addEventListener('pageshow',event=>{
+  if(event.persisted&&savedPair&&!$('key').value)connectConsole(savedPair.credential,true);
+});

@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='bx-startup-') as folder:
                     '-o', str(safe)], check=True)
     subprocess.run([str(safe)], check=True)
     log = data / 'startup-safe.log'
-    expected = '4.1.0-candidate\nsafe_complete\n'
+    expected = '4.1.1-candidate\nsafe_complete\n'
     assert log.read_text() == expected
     for directory in ('history', 'backups', 'jobs', 'transfers'):
         (data / directory).mkdir()
