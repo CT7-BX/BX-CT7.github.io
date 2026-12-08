@@ -261,11 +261,11 @@ async function resizeMapPNG(bytes,plan){
   }finally{URL.revokeObjectURL(url);}
 }
 $('auto-optimize').addEventListener('click',async()=>{
-  if(busy||worldFiles().length!==1)return;controls(true);$('optimized-download').hidden=true;
-  try{const input=await worldFiles()[0].arrayBuffer(),before=await Bridge.inspectMap(input),copy=await Bridge.prepareCopy(input,{performanceProfile:$('auto-profile').value||'auto',optimizeTextures:true,resizeTexture:resizeMapPNG},message=>status(message));
+  if(busy||worldFiles().length!==1)return;controls(true);clearCandidate();$('optimized-download').hidden=true;
+  try{const input=await worldFiles()[0].arrayBuffer(),before=await Bridge.inspectMap(input),profile=$('auto-profile').value||'auto',copy=await Bridge.prepareCopy(input,{performanceProfile:profile,optimizeTextures:profile!=='simulation-only',resizeTexture:resizeMapPNG},message=>status(message));
     const after=await Bridge.inspectMap(await copy.bytes.arrayBuffer()),comparison=Bridge.comparePerformance(before.performance,after.performance);
-    report.optimized={comparison,textures:copy.textures,warnings:copy.warnings};$('optimization-result').textContent=JSON.stringify(report.optimized,null,2);
-    fileLink('optimized-download',copy.bytes,'BX-otimizado.mcworld','application/zip');status('Cópia otimizada preparada e verificada. '+copy.textures.changes.length+' PNGs reduzidos. Compare no jogo; não é medição de FPS.');
+    report.optimized={profile,comparison,textures:copy.textures,warnings:copy.warnings};setCandidate(copy.bytes);$('optimization-result').textContent=JSON.stringify(report.optimized,null,2);
+    fileLink('optimized-download',copy.bytes,'BX-otimizado.mcworld','application/zip');status('Cópia otimizada preparada e verificada. '+(copy.textures?.changes?.length||0)+' PNGs reduzidos. Compare no jogo; não é medição de FPS.');
   }catch(e){recordError(e);}finally{controls(false);}
 });
 $('region-audit').addEventListener('click',()=>{
@@ -275,6 +275,7 @@ $('import-assist').addEventListener('click',async()=>{
   if(busy||worldFiles().length!==1)return;controls(true);
   try{const r=await Bridge.inspectMap(await worldFiles()[0].arrayBuffer(),message=>status(message)),p=r.performance,a=r.addons;
     const advice=['Confira o tamanho do arquivo e mantenha o jogo fechado.','Faça backup e importe como novo mundo.'];
+    if(p.simulationDistance>4)advice.push('Experimente o perfil Apenas simulação: preserva os pacotes e facilita separar carga de simulação de carga gráfica.');
     if(a.textureReferences?.unresolvedCount)advice.push('Possíveis referências ausentes; podem existir no jogo base. Investigue quadrados rosa e preto.');
     if(p.texturePathConflicts)advice.push('Caminhos de textura repetidos entre pacotes; verifique a prioridade.');
     if(p.heavyCandidates.length)advice.push('Teste uma cópia otimizada, especialmente pacotes gráficos pesados.');

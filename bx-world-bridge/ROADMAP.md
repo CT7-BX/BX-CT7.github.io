@@ -38,3 +38,6 @@
 | Sugestões para importação | Assistente existente; adicionar diagnóstico nativo |
 
 Próximos marcos: reproduzir requisição HTTP e corrigir falha; transferências em blocos nativas; transações de edição com backup; editores de registros reconhecidos; desempenho e recuperação. Nenhuma função experimental é apresentada como comprovada no PS4.
+
+### Performance — próxima etapa
+Perfil isolado de simulação até 4 chunks sem alterar pacotes por padrão no Performance Studio; permite comparação A/B. Diagnóstico de concentração de atores por chunk e dimensão, com coordenadas e tipos. A cópia otimizada pode ser selecionada para gravação em novo mundo. Nenhuma remoção automática de entidades/chunks; FPS não medido. Testes físicos pendentes.

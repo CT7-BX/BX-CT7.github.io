@@ -98,6 +98,11 @@ async function runBridgeTests(api, fs, folder) {
   check(api.levelMeta(untouched.files.get('level.dat')).meta.serverChunkTickRange===8,'Default preserves NBT');
   check(Buffer.from(fast.files.get('db/000002.ldb')).equals(Buffer.from(f.get('db/000002.ldb'))),'Performance profile never edits database');
   check(fast.files.has('resource_packs/sky/textures/markers/chunk.png'),'Heavy texture remains embedded');
+  const simOnly=await api.inspect(perf,s,()=>{},{performanceProfile:'simulation-only'});
+  check(api.levelMeta(simOnly.files.get('level.dat')).meta.serverChunkTickRange===4&&simOnly.addons.disabled.length===0,'Simulation-only preserves active packs');
+  check(Buffer.from(simOnly.files.get('db/000002.ldb')).equals(Buffer.from(f.get('db/000002.ldb'))),'Simulation-only preserves database');
+  const simCopy=await api.prepareCopy(perf,{performanceProfile:'simulation-only'});
+  check(simCopy.optimization.disabled.length===0&&api.levelMeta(await api.openZip(await simCopy.bytes.arrayBuffer()).entries.get('level.dat').read()).meta.serverChunkTickRange===4,'Offline simulation-only copy preserves packs');
   const restored=await api.inspect(perf,s,()=>{},{performanceProfile:'performance',fromConsoleBackup:true,isolateLegacySky:true});
   check(api.levelMeta(restored.files.get('level.dat')).meta.serverChunkTickRange===8&&restored.addons.disabled.length===0,'Backup restoration ignores performance settings');
   const renamed=await api.prepareCopy(perf,{edits:{name:'Novo mundo 🌎'}});const rz=api.openZip(await renamed.bytes.arrayBuffer());
@@ -224,6 +229,8 @@ async function runBridgeTests(api, fs, folder) {
     check(api.levelMeta(await pv.entries.get('level.dat').read()).meta.serverChunkTickRange===4,'Fat profile selects conservative simulation cap');
     const rg=api.regionSummary([{dim:0,x:-1,z:0},{dim:0,x:0,z:0}],[{summary:{position:[-1,64,0],dimension:0}}]);
     check(rg.regions.length===2&&rg.regions[0].regionX===-1&&rg.regions[0].actors===1,'Negative coordinates assigned to correct region');
+    const dense=api.regionSummary([{dim:0,x:-1,z:0},{dim:0,x:-1,z:0}],[{summary:{position:[-1,64,0],dimension:0,name:'minecraft:cow'}},{summary:{position:[-2,65,1],dimension:0,name:'minecraft:cow'}},{summary:{position:[-2,65,1],dimension:1,name:'minecraft:pig'}},{summary:{position:null}}]);
+    check(dense.uniqueChunks===1&&dense.unlocatedActors===1&&dense.hotspots[0].actors===2&&dense.hotspots[0].blockX===-16&&dense.hotspots[0].types[0].count===2&&dense.hotspots[1].dimension===1,'Hotspots separate dimensions, deduplicate chunks and preserve negative coordinates');
     check(api.comparePerformance({simulationDistance:8},{simulationDistance:4}).simulationDistance.after===4,'Performance comparison reports values');
     check(api.itemCatalog('glow_ink_sac').length===1,'Expanded catalogue searchable');
     const tagFloat=(n,v)=>{const b=Buffer.alloc(4);b.writeFloatLE(v);return Buffer.concat([Buffer.from([5]),str(n),b]);};

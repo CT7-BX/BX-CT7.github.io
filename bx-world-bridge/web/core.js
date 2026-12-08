@@ -199,7 +199,7 @@ const Bridge = (() => {
     }
     return {packs,issues:[...new Set(issues)],active,candidates,isolationCandidates,activationCandidates,textureReferences:{unresolvedCount,examples:unresolved,registryErrors,note:'Ausentes nos pacotes incorporados ativos; podem existir no jogo base, subpacks ou recursos globais.'},disabled:[],refs,uncertain};
   }
-  function performanceProfile(value){return ({fat:'performance',slim:'performance',pro:'balanced',auto:'performance'})[value]||(['balanced','performance'].includes(value)?value:'original');}
+  function performanceProfile(value){return ({fat:'performance',slim:'performance',pro:'balanced',auto:'performance'})[value]||(['balanced','performance','simulation-only'].includes(value)?value:'original');}
   const crcTableC=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0x82f63b78^(i>>>1):i>>>1;return i>>>0;});
   function crc32c(bytes){let c=0xffffffff;for(const b of bytes)c=crcTableC[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
   function checkTable(raw){
@@ -248,10 +248,22 @@ const Bridge = (() => {
     return {changes,skipped:skipped.slice(0,40),pixelsBefore,pixelsAfter,scope:'Somente texturas quadradas de itens em pacotes gráficos simples e independentes. Estimativa RGBA, não FPS ou VRAM medidos.'};
   }
   function regionSummary(chunks,entities){
-    const regions=new Map(),get=(dim,x,z)=>{const rx=Math.floor(x/32),rz=Math.floor(z/32),key=[dim,rx,rz].join(',');if(!regions.has(key))regions.set(key,{dimension:dim,regionX:rx,regionZ:rz,chunks:0,actors:0});return regions.get(key);};
-    for(const c of chunks)get(c.dim,c.x,c.z).chunks++;
-    let located=0;for(const e of entities){const p=e.summary?.position,d=e.summary?.dimension;if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)||!Number.isInteger(d))continue;get(d,Math.floor(p[0]/16),Math.floor(p[2]/16)).actors++;located++;}
-    return {regions:[...regions.values()].sort((a,b)=>b.actors-a.actors||b.chunks-a.chunks).slice(0,30),located,observedActors:entities.length,scope:'Cobertura de chunks e atores com posição/dimensão reconhecidas em regiões de 32×32 chunks. Não é medição de lag nem contagem completa de entidades.'};
+    const regions=new Map(),hotspots=new Map(),seen=new Set();
+    const get=(dim,x,z)=>{const rx=Math.floor(x/32),rz=Math.floor(z/32),key=[dim,rx,rz].join(',');if(!regions.has(key))regions.set(key,{dimension:dim,regionX:rx,regionZ:rz,chunks:0,actors:0});return regions.get(key);};
+    for(const c of chunks){if(![c.dim,c.x,c.z].every(Number.isSafeInteger))continue;const key=[c.dim,c.x,c.z].join(',');if(seen.has(key))continue;seen.add(key);get(c.dim,c.x,c.z).chunks++;}
+    let located=0;
+    for(const e of entities){
+      const p=e.summary?.position,d=e.summary?.dimension;
+      if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)||!Number.isSafeInteger(d))continue;
+      const x=Math.floor(p[0]/16),z=Math.floor(p[2]/16);if(!Number.isSafeInteger(x)||!Number.isSafeInteger(z))continue;
+      get(d,x,z).actors++;located++;
+      const key=[d,x,z].join(',');
+      if(!hotspots.has(key))hotspots.set(key,{dimension:d,chunkX:x,chunkZ:z,blockX:x*16,blockZ:z*16,actors:0,types:new Map()});
+      const h=hotspots.get(key);h.actors++;const type=String(e.summary?.name||'desconhecido').slice(0,128);
+      h.types.set(type,(h.types.get(type)||0)+1);
+    }
+    const ranked=[...hotspots.values()].sort((a,b)=>b.actors-a.actors||a.dimension-b.dimension||a.chunkX-b.chunkX||a.chunkZ-b.chunkZ).slice(0,30).map(h=>({...h,types:[...h.types].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([name,count])=>({name,count}))}));
+    return {regions:[...regions.values()].sort((a,b)=>b.actors-a.actors||b.chunks-a.chunks).slice(0,30),hotspots:ranked,located,observedActors:entities.length,uniqueChunks:seen.size,unlocatedActors:entities.length-located,scope:'Cobertura de chunks e concentração de atores observados; coordenadas indicam onde investigar. Não é medição de lag nem contagem completa de entidades. Nenhum ator ou chunk é removido.'};
   }
   function comparePerformance(before,after){
     const fields=['simulationDistance','activeTextureCount','activeRGBABytes','databaseBytes','databaseTables','particleFiles','animationFiles','texturePathConflicts'];
@@ -287,7 +299,7 @@ const Bridge = (() => {
     return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,tableChecks:stats.tableChecks,particleFiles:stats.particleFiles,animationFiles:stats.animationFiles,texturePathConflicts:stats.texturePathConflicts,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,isolation:active.filter(p=>addons.isolationCandidates.includes(p.id)).map(p=>({id:p.id,name:p.name,rgbaBytes:p.textureStats.rgbaBytes,legacySky:p.legacy&&p.sky,heavy:heavyCandidates.includes(p.id)})).sort((a,b)=>Number(b.legacySky)-Number(a.legacySky)||Number(b.heavy)-Number(a.heavy)||b.rgbaBytes-a.rgbaBytes),packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','CRC do ZIP, assinatura e checagem dos blocos de índice/metaíndice; não valida dados internos dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
   }
   function tuneSimulation(files,profile,report,warnings){
-    const cap=profile==='performance'?4:profile==='balanced'?6:null;
+    const cap=['performance','simulation-only'].includes(profile)?4:profile==='balanced'?6:null;
     if(cap===null)return;
     const raw=files.get('level.dat'),parsed=levelMeta(raw),tag=parsed.offsets.serverChunkTickRange,before=parsed.meta.serverChunkTickRange;
     if(!tag||tag.type!==3||!Number.isInteger(before)||before<4||before>32){warnings.push('Distância de simulação não reconhecida; mantida sem alteração.');return;}
@@ -364,7 +376,7 @@ const Bridge = (() => {
     const reuse=new Map();if(options.reuseCompression)for(const [rel,data] of files){const entry=world.entries.get(root+rel);if(entry?.method===8&&entry.size===data.length)reuse.set(rel,{entry,data});}
     const addons=await auditPacks(world,root);warnings.push(...addons.issues);
     const performance=performanceReport(stats,addons,wm),profile=options.fromConsoleBackup?'original':performanceProfile(options.performanceProfile);performance.profile=profile;
-    const ids=new Set(!options.fromConsoleBackup&&(options.isolateLegacySky||profile!=='original')?addons.candidates:[]);
+    const ids=new Set(!options.fromConsoleBackup&&(options.isolateLegacySky||['balanced','performance'].includes(profile))?addons.candidates:[]);
     if(profile==='performance')for(const id of performance.heavyCandidates)ids.add(id);
     if(ids.size){const list=addons.refs.resource.filter(r=>!ids.has(String(r?.pack_id).toLowerCase()));files.set('world_resource_packs.json',enc.encode(JSON.stringify(list)));addons.disabled=addons.packs.filter(p=>ids.has(p.id)).map(p=>p.name);warnings.push('Pacotes de recursos isolados na nova cópia: '+addons.disabled.join(', '));}
     tuneSimulation(files,profile,performance,warnings);
@@ -563,7 +575,7 @@ const Bridge = (() => {
     let optimization=null;
     if(profile!=='original'){
       if(options.isolatePack||options.enablePack)fail('Use a otimização em uma cópia separada da alteração individual de pacotes.');
-      const prior=await auditPacks(archiveFromMap(files),''),perf=performanceReport(stats,prior,wm),ids=new Set(prior.candidates);
+      const prior=await auditPacks(archiveFromMap(files),''),perf=performanceReport(stats,prior,wm),ids=new Set(profile==='simulation-only'?[]:prior.candidates);
       if(profile==='performance')for(const id of perf.heavyCandidates)ids.add(id);
       if(ids.size)files.set('world_resource_packs.json',enc.encode(JSON.stringify(prior.refs.resource.filter(r=>!ids.has(String(r.pack_id).toLowerCase())))));
       optimization={profile,disabled:prior.packs.filter(p=>ids.has(p.id)).map(p=>p.name)};
