@@ -10,26 +10,27 @@ permissions:
 
 jobs:
   build_pkg:
+    if: github.ref == 'refs/heads/work/bx-world-bridge-classic'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
 
     - name: Checkout pinned Apollo source
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/apollo-ps4
         ref: 83e9912b31fa06ad59cbc24dd17ba31e06cb406d
         persist-credentials: false
 
     - name: Checkout BX adapter
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         path: bx-source
         ref: ${{ github.sha }}
         persist-credentials: false
 
     - name: Set up Node for format tests
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: 24
 
@@ -50,104 +51,125 @@ jobs:
         echo "curl_path=oosdk_libraries/curl-7.64.1" >> $GITHUB_ENV
         echo "OO_PS4_TOOLCHAIN=${GITHUB_WORKSPACE}/OpenOrbis/PS4Toolchain" >> $GITHUB_ENV
 
-    - name: Cache OpenOrbis Toolchain
-      id: cache-oosdk
-      uses: actions/cache@v4
-      with:
-        path: ${{ env.OO_PS4_TOOLCHAIN }}
-        key: ${{ runner.os }}-oosdk-llvm-${{ env.llvm_ver }}
-
-    # temporary release until 0.53 is released
     - name: Download OpenOrbis Toolchain
-      run: curl -sL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/download/0.0.1.416/toolchain.tar.gz | tar xz -C ./
+      run: |
+        curl -fsSL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/download/0.0.1.416/toolchain.tar.gz -o /tmp/bx-toolchain.tar.gz
+        echo 'c9c7e94c0f077ef2de2ac801577044179c2ce57a521c2544fec2b1ea3146facf  /tmp/bx-toolchain.tar.gz' | sha256sum -c
+        tar xzf /tmp/bx-toolchain.tar.gz
 
     - name: Download mbedTLS
-      run: curl -sL "https://src.fedoraproject.org/repo/pkgs/mbedtls/mbedtls-2.16.12.tar.gz/sha512/8d96d8cd906cc0999134320e4e1f550631426d166eab5da6e65469ee7286093810fcc6ac4bd5500ee55972d159f8bef7f9e53245f7f0eec72f72c35265b4313b/mbedtls-2.16.12.tar.gz" | tar xz -C ./
+      run: |
+        set -o pipefail
+        curl -fsSL "https://src.fedoraproject.org/repo/pkgs/mbedtls/mbedtls-2.16.12.tar.gz/sha512/8d96d8cd906cc0999134320e4e1f550631426d166eab5da6e65469ee7286093810fcc6ac4bd5500ee55972d159f8bef7f9e53245f7f0eec72f72c35265b4313b/mbedtls-2.16.12.tar.gz" | tar xz -C ./
 
     - name: Checkout oosdk_libraries
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/oosdk_libraries
+        ref: 5b86e2d25e674f64b8dce9aee319a9f8aa6a09ea
+        persist-credentials: false
         path: oosdk_libraries
 
     - name: Copy makerules
       run: cp oosdk_libraries/build_rules.mk OpenOrbis/PS4Toolchain/build_rules.mk
 
-    - name: TEMP def update
+    - name: Install pinned UserService headers
       run: |
-        curl https://raw.githubusercontent.com/OpenOrbis/OpenOrbis-PS4-Toolchain/master/include/orbis/UserService.h > OpenOrbis/PS4Toolchain/include/orbis/UserService.h
-        curl https://raw.githubusercontent.com/OpenOrbis/OpenOrbis-PS4-Toolchain/master/include/orbis/_types/user.h > OpenOrbis/PS4Toolchain/include/orbis/_types/user.h
+        curl -fsSL https://raw.githubusercontent.com/OpenOrbis/OpenOrbis-PS4-Toolchain/0a1aaf9dd4a92695538bdeb09fb056d06dd11725/include/orbis/UserService.h > OpenOrbis/PS4Toolchain/include/orbis/UserService.h
+        curl -fsSL https://raw.githubusercontent.com/OpenOrbis/OpenOrbis-PS4-Toolchain/0a1aaf9dd4a92695538bdeb09fb056d06dd11725/include/orbis/_types/user.h > OpenOrbis/PS4Toolchain/include/orbis/_types/user.h
 
     - name: Checkout dbglogger
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/dbglogger
+        ref: 53cdb6e94b30a7c83c862a907fd623bde6736835
+        persist-credentials: false
         path: dbglogger
 
+    - name: Test startup, ABI and legacy streaming
+      run: python3 bx-source/bx-world-bridge/scripts/test_startup.py dbglogger/include
+
     - name: Checkout apollo-lib
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/apollo-lib
+        ref: 8f090f7319fa30cb5c56ef51b5c2739911857b44
+        persist-credentials: false
         path: apollo-lib
 
     - name: Checkout SQLite
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/libSQLite-ps4
+        ref: 0e9ef79f42777271964fd019afb0b82c437b29e2
+        persist-credentials: false
         path: libSQLite-ps4
 
     - name: Checkout SDL-PS4
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/SDL-PS4
+        ref: c3b571b78a7d97d70c621d149b464ad80310788a
+        persist-credentials: false
         path: ${{ env.sdl_path }}
-        ref: ps4
 
     - name: Checkout mxml
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/mxml
+        ref: f2d6c728b85333a9734bd7eebd4131c65ad11da2
+        persist-credentials: false
         path: mxml
 
     - name: Checkout libunrar
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/libunrar-ps3
+        ref: 43ded7b024b75ad08c5e3f56d41942fc950e0b95
+        persist-credentials: false
         path: libunrar-ps3
 
     - name: Checkout libun7zip
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/libun7zip
+        ref: e2a195d2767d64c9c52ab0bd147ebb52124066ef
+        persist-credentials: false
         path: libun7zip
 
     - name: Checkout libjbc
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/ps4-libjbc
+        ref: 835fe016ff0ae5dd89b9249f39cc0fe093fd07dd
+        persist-credentials: false
         path: ps4-libjbc
 
     - name: Checkout libs3m
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/s3mplay
+        ref: 9f369b18af2cc1e8e143e9f48ab314be3e086f51
+        persist-credentials: false
         path: s3mplay
 
     - name: Checkout mini18n
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         repository: bucanero/mini18n
+        ref: 0717bb70ad453f0678b80325077ebc764481b927
+        persist-credentials: false
         path: mini18n
 
     - name: Cache LLVM and Clang
       id: cache-llvm
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: ./llvm
         key: llvm-${{ env.llvm_ver }}
 
     - name: Install LLVM and Clang
-      uses: KyleMayes/install-llvm-action@v1
+      uses: KyleMayes/install-llvm-action@1a3da29f56261a1e1f937ec88f0856a9b8321d7e
       with:
         version: ${{ env.llvm_ver }}
         cached: ${{ steps.cache-llvm.outputs.cache-hit }}
@@ -215,40 +237,21 @@ jobs:
       working-directory: s3mplay
       run: make -f Makefile.ps4 install
 
-    # the library and the headers its build generates (SDL_config.h, SDL_revision.h)
-    - name: Cache SDL2
-      id: cache-sdl2
-      uses: actions/cache@v4
-      with:
-        path: |
-          ${{ env.sdl_path }}/orbis/libSDL2.a
-          ${{ env.sdl_path }}/orbis/include
-        key: ${{ runner.os }}-sdl2-headers
-
     - name: Install SDL2 library
-      if: steps.cache-sdl2.outputs.cache-hit != 'true'
       working-directory: ${{ env.sdl_path }}
       run: |
         mkdir orbis && cd orbis
         cmake --toolchain ../cmake/openorbis.cmake ..
         make
 
-    - name: Cache curl
-      id: cache-curl
-      uses: actions/cache@v4
-      with:
-        path: ${{ env.curl_path }}/orbis/lib/libcurl.a
-        key: ${{ runner.os }}-curl
-
     - name: Install libcurl library
-      if: steps.cache-curl.outputs.cache-hit != 'true'
       working-directory: ${{ env.curl_path }}
       run: |
         mkdir orbis && cd orbis
         cmake --toolchain ../../../SDL-PS4/cmake/openorbis.cmake .. -DCMAKE_USE_MBEDTLS=1 -DUSE_UNIX_SOCKETS=0 -DENABLE_THREADED_RESOLVER=0 -DENABLE_IPV6=0
         make libcurl
 
-    - name: Copy cached libraries
+    - name: Install built SDL2 and curl libraries
       run: |
         cp ${sdl_path}/orbis/libSDL2.a "${OO_PS4_TOOLCHAIN}/lib"
         # SDL-PS4's headers (2.0.18) replace the toolchain's older SDL 2.0.9 ones
@@ -257,53 +260,88 @@ jobs:
         cp ${curl_path}/orbis/lib/libcurl.a "${OO_PS4_TOOLCHAIN}/lib"
         cp -R ${curl_path}/include/curl "${OO_PS4_TOOLCHAIN}/include/"
 
-    - name: Add save patches to Package
-      run: make createzip
+    - name: Restore the exact archived 3.5.1 application data
+      run: |
+        curl -fsSL https://github.com/CT7-BX/BX-CT7.github.io/releases/download/bx-world-bridge-v3.5.1-experimental/BX-World-Bridge-3.5.1-sources.tar.gz -o /tmp/bx-3.5.1-sources.tar.gz
+        echo '79038254bbf88c3c737466322de552b1f1448c425a287bcb8f1e3e8b08cf406a  /tmp/bx-3.5.1-sources.tar.gz' | sha256sum -c
+        mkdir -p assets/misc
+        tar -xOzf /tmp/bx-3.5.1-sources.tar.gz ./assets/misc/appdata.zip > assets/misc/appdata.zip
+        echo '2058d19289cdd8d151835fd8e3898b48831d64a9ec9ffb6371c44a86151cf563  assets/misc/appdata.zip' | sha256sum -c
 
-    - name: Integrate standalone BX receiver and web UI
+    - name: Integrate the legacy receiver and browser editor
       run: python3 bx-source/bx-world-bridge/scripts/prepare.py .
 
-    - name: Build BX World Bridge PKG
+    - name: Build and verify the legacy candidate
       run: |
         make -j2
-        cp IV0000-BXWB00001_00-BXWORLDBRIDGE001.pkg BX-World-Bridge-3.5.1.pkg
-        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-3.5.1.pkg
-        sha256sum BX-World-Bridge-3.5.1.pkg > SHA256SUMS.txt
+        cp IV0000-BXWB00001_00-BXWORLDBRIDGE001.pkg BX-World-Bridge-4.0.0-candidate-legacy.pkg
+        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-4.0.0-candidate-legacy.pkg
+        readelf -h build/x64/Debug/source.elf | grep 'Advanced Micro Devices X86-64'
+        nm --defined-only build/x64/Debug/source.elf > /tmp/bx-legacy-symbols.txt
+        if grep -E ' bx_transfer_' /tmp/bx-legacy-symbols.txt; then exit 1; fi
+        {
+          printf 'BX %s\nApollo %s\n' "$GITHUB_SHA" "$(git rev-parse HEAD)"
+          for dependency in oosdk_libraries dbglogger apollo-lib libSQLite-ps4 SDL-PS4 mxml libunrar-ps3 libun7zip ps4-libjbc s3mplay mini18n; do
+            printf '%s %s\n' "$dependency" "$(git -C "$dependency" rev-parse HEAD)"
+          done
+          clang --version
+          sha256sum assets/misc/appdata.zip include/bx_world_page.h
+          sha256sum "$OO_PS4_TOOLCHAIN"/include/orbis/{UserService.h,_types/user.h}
+          (cd "$OO_PS4_TOOLCHAIN"; sha256sum lib/*.a lib/crt1.o)
+          printf 'legacy eboot SHA-256 '
+          sha256sum eboot.bin
+        } > BUILD-INPUTS.txt
 
-    - name: Preserve corresponding source and build instructions
+    - name: Preserve corresponding sources
       run: |
         cp -a bx-source/bx-world-bridge BX-Bridge-preferred-source
         rm -rf BX-Bridge-preferred-source/tests/test-data
-        tar --exclude=.git --exclude=OpenOrbis --exclude=llvm --exclude=bx-source --exclude=build --exclude='*.pkg' --exclude='*.a' --exclude='*.o' --exclude='*.oelf' --exclude='*.elf' --exclude='*.bin' --exclude=BX-World-Bridge-3.5.1-sources.tar.gz -czf /tmp/BX-World-Bridge-3.5.1-sources.tar.gz .
-        cp /tmp/BX-World-Bridge-3.5.1-sources.tar.gz .
+        tar --exclude=.git --exclude=OpenOrbis --exclude=llvm --exclude=bx-source --exclude=build --exclude='*.pkg' --exclude='*.a' --exclude='*.o' --exclude='*.oelf' --exclude='*.elf' --exclude='*.bin' -czf /tmp/BX-World-Bridge-4.0.0-candidate-sources.tar.gz .
+        cp /tmp/BX-World-Bridge-4.0.0-candidate-sources.tar.gz .
 
-    - name: Push package artifact
-      uses: actions/upload-artifact@v4
+    - name: Build and verify the minimal safe candidate
+      run: |
+        make clean
+        python3 bx-source/bx-world-bridge/scripts/prepare.py . --safe
+        make -j2
+        cp IV0000-BXWB00002_00-BXWORLDBRIDGE002.pkg BX-World-Bridge-4.0.0-candidate-safe.pkg
+        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-4.0.0-candidate-safe.pkg
+        readelf -h build/x64/Debug/source.elf | grep 'Advanced Micro Devices X86-64'
+        nm build/x64/Debug/source.elf > /tmp/bx-safe-symbols.txt
+        if grep -E ' (SDL_|sceSaveData|web_server_|bx_world_open)' /tmp/bx-safe-symbols.txt; then exit 1; fi
+        printf 'safe eboot SHA-256 ' >> BUILD-INPUTS.txt
+        sha256sum eboot.bin >> BUILD-INPUTS.txt
+        sha256sum BX-World-Bridge-4.0.0-candidate-*.pkg BX-World-Bridge-4.0.0-candidate-sources.tar.gz \
+          BX-World-Bridge-editor.html BUILD-INPUTS.txt > SHA256SUMS.txt
+
+    - name: Upload verified candidate artifacts
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: BX-World-Bridge-3.5.1-experimental
+        name: BX-World-Bridge-4.0.0-candidate
         path: |
-          BX-World-Bridge-3.5.1.pkg
-          BX-World-Bridge-3.5.1-sources.tar.gz
+          BX-World-Bridge-4.0.0-candidate-*.pkg
+          BX-World-Bridge-4.0.0-candidate-sources.tar.gz
+          BX-World-Bridge-editor.html
+          BUILD-INPUTS.txt
           SHA256SUMS.txt
         retention-days: 30
         if-no-files-found: error
 
-
-    - name: Publish tested experimental 3.5.1 package
+    - name: Publish candidate prerelease without replacing assets
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
-        BX_COMMIT: ${{ github.sha }}
       run: |
         set -euo pipefail
         sha256sum -c SHA256SUMS.txt
-        if gh release view bx-world-bridge-v3.5.1-experimental >/dev/null 2>&1; then
-          echo 'The immutable experimental 3.5.1 release already exists; leaving its assets unchanged.'
-        else
-          gh release create bx-world-bridge-v3.5.1-experimental \
-            --target "$BX_COMMIT" \
-            --title 'BX World Bridge 3.5.1 - Classic recovery' \
-            --notes-file bx-source/bx-world-bridge/RELEASE_NOTES.md \
-            --prerelease \
-            BX-World-Bridge-3.5.1.pkg BX-World-Bridge-3.5.1-sources.tar.gz SHA256SUMS.txt
+        tag=bx-world-bridge-v4.0.0-candidate
+        if gh release view "$tag" >/dev/null 2>&1; then
+          echo 'Candidate release already exists. Leaving it unchanged.'
+          exit 0
         fi
+        gh release create "$tag" --target "$GITHUB_SHA" \
+          --title 'BX World Bridge 4.0.0 Candidate' \
+          --prerelease --latest=false \
+          --notes-file bx-source/bx-world-bridge/RELEASE_NOTES.md \
+          BX-World-Bridge-4.0.0-candidate-*.pkg \
+          BX-World-Bridge-4.0.0-candidate-sources.tar.gz BX-World-Bridge-editor.html BUILD-INPUTS.txt SHA256SUMS.txt

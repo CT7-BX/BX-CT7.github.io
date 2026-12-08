@@ -1,8 +1,6 @@
-# BX World Bridge 3.5.1 Classic — Recovery (experimental)
+# BX World Bridge 4.0.0 Candidate
 
-Restore the native receiver from 0.6.0 (last console-working version reported by the user), including 256 MiB input and 512 MiB expanded limits. Compile without the later native transfer journal; use the original whole-archive transport and keep the newer browser editor. Resumable chunks, Turbo and pause are temporarily unavailable. Existing worlds, receipts and staged files are not intentionally deleted. Check the history before retrying any previously uncertain transfer. The cause of CE-34878-0 is not yet confirmed; physical console validation remains required.
-
-# BX World Bridge 0.7.5
+O pré-lançamento inclui duas variantes para teste físico. **Safe** faz uma sondagem mínima de startup com ícone próprio. **Legacy** mantém o receptor clássico e o editor atualizado. Veja a [comparação, os checkpoints e a sequência de teste](DIAGNOSTICS.md).
 
 Aplicativo PS4 experimental com página hospedada no próprio console para transferir mapas Bedrock entre celular e Minecraft CUSA00265. Incorpora componentes abertos do Apollo Save Tool em um pacote separado. Não exige Apollo instalado, Realms, exportação manual de saves ou computador durante o uso.
 
@@ -20,7 +18,7 @@ Aplicativo PS4 experimental com página hospedada no próprio console para trans
 - Restauração de backup em outro mundo, com metadados obtidos novamente da instalação local.
 - Exportação de backup para .mcworld, removendo sce_sys, para abrir no Minecraft do celular em versão compatível.
 - Diagnóstico de conexão, versão do aplicativo, firmware informativo, etapa de falha e relatório JSON sem o código de conexão.
-- Limpeza das pastas temporárias de transferências interrompidas na próxima abertura. Backups concluídos são preservados.
+- Preservação de backups e pastas temporárias de operações interrompidas ao abrir a candidata.
 - Parada da fila após o mapa atual, sem interromper uma gravação já em andamento.
 
 ## Primeiro uso
@@ -65,10 +63,12 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
     node tests/test_ui.cjs
     python3 scripts/test_native_helpers.py
     python3 scripts/test_state.py
+    python3 scripts/test_transfer.py
+    python3 scripts/test_startup.py /caminho/do/dbglogger/include
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote tem identificação BXWB00001 e versão 00.75. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote Legacy tem identificação BXWB00001 e versão 04.00. Para o pacote Safe, limpe o build Legacy com `make clean` e execute `prepare.py APOLLO_CHECKOUT --safe` antes de compilar. O Safe usa BXWB00002. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 

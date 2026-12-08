@@ -18,13 +18,14 @@
 #include <zip.h>
 #include <orbis/NetCtl.h>
 #include <orbis/SaveData.h>
-#include <dbglogger_web.h>
+#include "bx_web_abi.h"
 #include "saves.h"
 #include "menu.h"
 #include "common.h"
 #include "sfo.h"
 #include "bx_world.h"
 #include "bx_state.h"
+#include "bx_startup.h"
 #include "bx_fs.h"
 #include "bx_world_page.h"
 
@@ -43,6 +44,7 @@ static pthread_mutex_t bx_lock=PTHREAD_MUTEX_INITIALIZER;
 static save_entry_t* bx_models[512];
 static size_t bx_count;
 static char bx_key[33];
+static int bx_web_ui;
 static list_t* bx_owned_list;
 extern int get_firmware_version(void);
 
@@ -224,7 +226,24 @@ static const char* template_zip(save_entry_t* model,const char* dst,bx_layout* l
 }
 
 static int receive_zip(web_request_t* req,const char* path)
-{if(req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP)return 0;FILE* f=fopen(path,"wb");if(!f)return 0;unsigned char b[8192];uint64_t got=0;int n,ok=1;while((n=web_body_read(req,b,sizeof(b)))>0){got+=n;bx_state_progress(n);if(got>BX_MAX_ZIP||!write_all(f,b,n)){ok=0;break;}}if(n<0||got!=(uint64_t)req->content_length||fflush(f)||fsync(fileno(f)))ok=0;if(fclose(f))ok=0;return ok;}
+{
+    if(req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP)return 0;
+    FILE* file=fopen(path,"wb");
+    if(!file)return 0;
+
+    unsigned char buffer[8192];
+    uint64_t remaining=(uint64_t)req->content_length;
+    while(remaining){
+        int count=web_body_read(req,buffer,sizeof(buffer));
+        if(count<=0||(size_t)count>sizeof(buffer)||(uint64_t)count>remaining
+                ||!write_all(file,buffer,(size_t)count))break;
+        remaining-=(uint64_t)count;
+        bx_state_progress((size_t)count);
+    }
+    int ok=remaining==0&&fflush(file)==0&&fsync(fileno(file))==0;
+    if(fclose(file))ok=0;
+    return ok;
+}
 
 /* Flat archive: level.dat, db/, packs and sce_sys/. No outer export folders. */
 static int extract_checked(const char* zip_path,const char* dest,uint64_t* expanded,int skip_sony)
@@ -461,7 +480,7 @@ static int backups_reply(web_response_t* res)
 static int worlds_reply(web_response_t* res)
 {
     refresh_models();char* json=NULL;size_t length=0;
-    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"3.5.1\",\"worlds\":[");
+    int ok=web_printf(&json,&length,"{\"ok\":true,\"version\":\"" BX_VERSION "\",\"worlds\":[");
     for(size_t i=0;ok&&i<bx_count;i++){char name[1024],id[256];json_escape(name,sizeof(name),bx_models[i]->name);json_escape(id,sizeof(id),bx_models[i]->dir_name);
         ok=web_printf(&json,&length,"%s{\"id\":\"%s\",\"name\":\"%s\",\"saveId\":\"%s\"}",i?",":"",id,name,id);
     }
@@ -495,6 +514,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
 {
     (void)unused;
     if(!strcmp(req->resource,"/")&&req->method==WEB_METHOD_GET){
+        if(!bx_web_ui)return 0;
         res->data=malloc(bx_world_page_len+1);if(!res->data)return 0;
         memcpy(res->data,bx_world_page,bx_world_page_len);res->data[bx_world_page_len]=0;
         res->size=bx_world_page_len;strcpy(res->type,".html");return 1;
@@ -528,7 +548,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"3.5.1\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"" BX_VERSION "\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"fscheck")){
@@ -570,10 +590,26 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         goto unlock;
     }
     char nonce[33],job[256],upload[300],stage[300],modelzip[300];
-    if(is_import){int start=bx_state_begin(id,model_id);if(start!=1){bx_record r;answer=start==2&&bx_state_get(id,&r)?record_reply(res,&r):error_reply(res,"Nao foi possivel registrar a operacao.");goto unlock;}snprintf(nonce,sizeof(nonce),"%s",id);}
+    if(is_import)snprintf(nonce,sizeof(nonce),"%s",id);
     else if(!random_hex(nonce,16)){answer=error_reply(res,"Falha ao criar uma sessao segura.");goto unlock;}
-    snprintf(job,sizeof(job),BX_ROOT "jobs/%s/",nonce);snprintf(upload,sizeof(upload),"%supload.zip",job);
-    snprintf(stage,sizeof(stage),"%sfiles/",job);snprintf(modelzip,sizeof(modelzip),"%smodel.zip",job);
+    snprintf(job,sizeof(job),BX_ROOT "jobs/%s",nonce);
+    struct stat existing_job;
+    if(bx_file_stat(job,&existing_job)==0 || errno!=ENOENT){
+        answer=error_reply(res,"Pasta de trabalho existente ou inacessivel. Confira o historico antes de repetir.");
+        goto unlock;
+    }
+    strlcat(job,"/",sizeof(job));
+    snprintf(upload,sizeof(upload),"%supload.zip",job);
+    snprintf(stage,sizeof(stage),"%sfiles/",job);
+    snprintf(modelzip,sizeof(modelzip),"%smodel.zip",job);
+    if(is_import){
+        int start=bx_state_begin(id,model_id);
+        if(start!=1){
+            bx_record record;
+            answer=start==2&&bx_state_get(id,&record)?record_reply(res,&record):error_reply(res,"Nao foi possivel registrar a operacao.");
+            goto unlock;
+        }
+    }
     if(mkdirs(stage)<0){answer=is_import?import_error(res,id,"Falha ao criar a pasta de trabalho."):error_reply(res,"Falha na pasta de trabalho.");goto cleanup;}
     if(is_template){
         bx_layout layout;const char* err=template_zip(model,modelzip,&layout);
@@ -628,31 +664,29 @@ cleanup:
 unlock:
     pthread_mutex_unlock(&bx_lock);return answer;
 }
-static void clean_interrupted_staging(void)
+int bx_world_open(list_t* saves)
 {
-    DIR* d=opendir(BX_ROOT "jobs/");if(!d)return;
-    struct dirent* e;while((e=readdir(d))){
-        size_t n=strlen(e->d_name);if(n!=16&&n!=32)continue;
-        int valid=1;for(size_t i=0;i<n;i++)if(!isxdigit((unsigned char)e->d_name[i]))valid=0;
-        if(!valid)continue;char path[320];snprintf(path,sizeof(path),BX_ROOT "jobs/%s",e->d_name);
-        struct stat st;if(bx_file_stat(path,&st)||!S_ISDIR(st.st_mode))continue;
-        strlcat(path,"/",sizeof(path));remove_job(path,0);rmdir(path);
-    }closedir(d);
-}
-void bx_world_open(list_t* saves)
-{
+    bx_checkpoint("receiver_index");
     bx_owned_list=NULL;index_models(saves);
+    bx_checkpoint("receiver_history");
     if(mkdirs(BX_ROOT "history/")<0||mkdirs(BX_ROOT "backups/")<0||!bx_state_init(BX_ROOT "history/")){
-        show_message("BX World Bridge: nao foi possivel iniciar o registro das operacoes.");return;
+        show_message("BX World Bridge: nao foi possivel iniciar o registro das operacoes.");return 0;
     }
     snprintf(bx_pair_dir,sizeof(bx_pair_dir),BX_ROOT "pairs/%08x/",(unsigned)apollo_config.user_id);
     if(mkdirs(bx_pair_dir)<0){bx_pair_dir[0]=0;}
-    clean_interrupted_staging();
-    if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return;}
+    bx_web_ui = access(BX_ROOT "no-web-ui", F_OK) != 0;
+    bx_checkpoint("receiver_random");
+    if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return 0;}
+    bx_checkpoint("receiver_net_info");
     OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
-    if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return;}
-    show_message("BX World Bridge 3.5.1 - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    bx_checkpoint("receiver_server_start");
+    if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return 0;}
+    bx_checkpoint("receiver_ready");
+    show_message("BX World Bridge " BX_VERSION " - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
+    bx_checkpoint("receiver_server_stop");
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
+    bx_checkpoint("receiver_closed");
+    return 1;
 }
 

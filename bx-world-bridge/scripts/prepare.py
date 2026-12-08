@@ -3,14 +3,46 @@ from pathlib import Path
 import shutil,sys
 root=Path(__file__).resolve().parents[1]
 apollo=Path(sys.argv[1]).resolve()
+
+def replace_once(text, anchor, replacement):
+    if text.count(anchor) != 1:
+        raise SystemExit(f'Expected one Apollo integration anchor: {anchor!r}')
+    return text.replace(anchor, replacement)
+
+if sys.argv[2:] == ['--safe']:
+    for name in ('bx_safe_main.c', 'bx_startup.c'):
+        shutil.copyfile(root/'native'/name, apollo/'source'/name)
+    shutil.copyfile(root/'native/bx_startup.h', apollo/'include/bx_startup.h')
+    p=apollo/'Makefile'
+    make=p.read_text()
+    for before, after in (
+        ('BX World Bridge\n', 'BX World Bridge Safe\n'),
+        ('TITLE_ID    := BXWB00001', 'TITLE_ID    := BXWB00002'),
+        ('IV0000-BXWB00001_', 'IV0000-BXWB00002_'),
+        ('BXWORLDBRIDGE001', 'BXWORLDBRIDGE002'),
+        ('$(wildcard $(PROJDIR)/*.c)', 'source/bx_safe_main.c source/bx_startup.c'),
+        ('$(wildcard $(PROJDIR)/*.cpp)', ''),
+        ('$(wildcard assets/**/*)', ''),
+        ('$(wildcard sce_module/*)', 'sce_module/libc.prx'),
+    ):
+        make = replace_once(make, before, after)
+    start = make.index('LIBS        :=')
+    end = make.index('# Additional compile flags.', start)
+    make = make[:start] + 'LIBS        := -lc -lkernel\n\n' + make[end:]
+    make = replace_once(make, '-D__PS4__', '-D__PS4__ -DBX_SAFE_BOOT')
+    p.write_text(make)
+    sys.exit()
+if sys.argv[2:]:
+    raise SystemExit('Usage: prepare.py APOLLO_CHECKOUT [--safe]')
 core=(root/'web/core.js').read_text()
 page=(root/'web/index.html').read_text().replace('/* CORE_PLACEHOLDER */',core).replace('/* CLIENT_PLACEHOLDER */',(root/'web/client.js').read_text()).replace('/* UI_PLACEHOLDER */',(root/'web/ui.js').read_text()).encode()
+(apollo/'BX-World-Bridge-editor.html').write_bytes(page)
 header='/* Generated web UI. SPDX-License-Identifier: GPL-3.0-or-later */\nstatic const unsigned char bx_world_page[] = {\n'
 header+='\n'.join(','.join(str(x) for x in page[p:p+32])+',' for p in range(0,len(page),32))
 header+='\n};\nstatic const unsigned long bx_world_page_len = sizeof(bx_world_page);\n'
 (apollo/'include/bx_world_page.h').write_text(header)
 for item in (root/'native').iterdir():
-    if item.suffix in ('.c','.h') and item.stem != 'bx_transfer':shutil.copy(item,apollo/('source' if item.suffix=='.c' else 'include')/item.name)
+    if item.suffix in ('.c','.h') and item.stem not in ('bx_transfer', 'bx_safe_main'):shutil.copy(item,apollo/('source' if item.suffix=='.c' else 'include')/item.name)
 # Upstream saves.h has no include guard; BX is included by both main and adapter.
 p=apollo/'include/saves.h'
 p.write_text('#pragma once\n'+p.read_text())
@@ -24,21 +56,49 @@ for p in (apollo/'source').glob('*.c'):
         p.write_text(s)
 p=apollo/'source/main.c';s=p.read_text()
 anchor='\twhile (!close_app)\n\t{\n#ifdef APOLLO_ENABLE_LOGGING'
-assert s.count(anchor)==1,'Apollo main loop changed; review the integration.'
 start='''\t/* BX opens its local receiver after all Apollo services are initialized. */
 \t{
 \t\tchar bx_db_path[256];
 \t\tsnprintf(bx_db_path, sizeof(bx_db_path), SAVES_DB_PATH, apollo_config.user_id);
+\t\tbx_checkpoint("save_index_read");
 \t\tlist_t* bx_saves = ReadUserList(bx_db_path);
-\t\tbx_world_open(bx_saves);
+\t\tbx_run_ok = bx_world_open(bx_saves);
+\t\tif (bx_run_ok) bx_checkpoint("save_index_release");
 \t\tif (bx_saves) UnloadGameList(bx_saves);
 \t\tclose_app = 1;
 \t}
 '''
-s=s.replace('#include "saves.h"','#include "saves.h"\n#include "bx_world.h"',1).replace(anchor,start+anchor)
+s=replace_once(s, '#include "saves.h"', '#include "saves.h"\n#include "bx_world.h"\n#include "bx_startup.h"')
+s=replace_once(s, anchor, start+anchor)
+s=replace_once(s, 's32 main(s32 argc, const char* argv[])\n{',
+               's32 main(s32 argc, const char* argv[])\n{\n\tbx_checkpoint("main_enter");\n\tint bx_run_ok = 0;')
+for anchor, stage in (
+    ('// Initialize SDL functions', 'sdl_init'),
+    ('initInternal();', 'system_modules'),
+    ('http_init();', 'http_init'),
+    ('initPad();', 'pad_init'),
+    ('// Initialize audio output library', 'audio_init'),
+    ('// Create a window context', 'sdl_window'),
+    ('// Create a renderer (OpenGL ES2)', 'sdl_renderer'),
+    ('// Initialize jailbreak', 'platform_init'),
+    ('// Load freetype', 'freetype_load'),
+    ('// Load MsgDialog', 'dialog_load'),
+    ('// Load texture', 'menu_textures'),
+    ('initLocalization();', 'localization'),
+    ('load_app_settings(&apollo_config);', 'settings_load'),
+    ('// Unpack application data on first run', 'application_data'),
+    ('// dedicated to Leon & Luna ~ in loving memory', 'splash'),
+    ('// Start BGM audio thread', 'audio_thread'),
+    ('Draw_MainMenu_Ani();', 'menu_animation'),
+    ('if (apollo_config.doAni)\n\t\tdrawEndLogo();', 'shutdown'),
+    ('orbisPadFinish();', 'pad_shutdown'),
+):
+    guard = 'if (bx_run_ok) ' if stage in ('shutdown', 'pad_shutdown') else ''
+    s=replace_once(s, '\t'+anchor, f'\t{guard}bx_checkpoint("{stage}");\n\t'+anchor)
+s=replace_once(s, '\torbisPadFinish();', '\torbisPadFinish();\n\tif (bx_run_ok) bx_checkpoint("legacy_complete");')
 s=s.replace('update_callback(!apollo_config.update);','/* BX uses explicit package updates. */')
 p.write_text(s)
-p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 03.51').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
+p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 04.00').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
 # Preserve the upstream credits and license while separating this fork's data.
 for p in (apollo/'include').glob('*.h'):
     s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')
