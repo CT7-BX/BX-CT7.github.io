@@ -253,9 +253,9 @@ static int receive_zip(web_request_t* req,const char* path)
 static int extract_checked(const char* zip_path,const char* dest,uint64_t* expanded,int skip_sony)
 {zip_t* z=zip_open(zip_path,ZIP_RDONLY|ZIP_CHECKCONS,NULL);if(!z)return 0;zip_int64_t count=zip_get_num_entries(z,0);int ok=count>0&&count<=BX_MAX_FILES;uint64_t total=0;unsigned char buf[8192];
  for(zip_uint64_t i=0;ok&&i<(zip_uint64_t)count;i++){
-  zip_stat_t st;zip_stat_init(&st);if(zip_stat_index(z,i,0,&st)||!safe_rel(st.name)||st.encryption_method!=ZIP_EM_NONE||(st.comp_method!=ZIP_CM_STORE&&st.comp_method!=ZIP_CM_DEFLATE)||st.size>BX_MAX_BYTES){ok=0;break;}
+  zip_stat_t st;zip_stat_init(&st);if(zip_stat_index(z,i,0,&st)||!st.name||!safe_rel(st.name)||st.encryption_method!=ZIP_EM_NONE||(st.comp_method!=ZIP_CM_STORE&&st.comp_method!=ZIP_CM_DEFLATE)||st.size>BX_MAX_BYTES){ok=0;break;}
   if(st.size>BX_MAX_BYTES-total){ok=0;break;}total+=st.size;if(total>BX_MAX_BYTES){ok=0;break;}zip_uint8_t os;zip_uint32_t attr;if(zip_file_get_external_attributes(z,i,0,&os,&attr)==0&&os==ZIP_OPSYS_UNIX&&((attr>>16)&0170000)==0120000){ok=0;break;}
-  for(zip_uint64_t j=0;j<i;j++)if(!strcmp(st.name,zip_get_name(z,j,0))){ok=0;break;}if(!ok)break;
+  for(zip_uint64_t j=0;j<i;j++){const char* previous=zip_get_name(z,j,0);if(!previous||!strcmp(st.name,previous)){ok=0;break;}}if(!ok)break;
   if(skip_sony&&(!strcmp(st.name,"sce_sys")||!strncmp(st.name,"sce_sys/",8)))continue;
   char path[512];if(snprintf(path,sizeof(path),"%s%s",dest,st.name)>=(int)sizeof(path)){ok=0;break;}size_t len=strlen(st.name);if(st.name[len-1]=='/'){if(mkdirs(path)<0)ok=0;continue;}
   if(mkdirs(path)<0){ok=0;break;}FILE* f=fopen(path,"wb");zip_file_t* in=zip_fopen_index(z,i,0);if(!f||!in){if(f)fclose(f);if(in)zip_fclose(in);ok=0;break;}zip_int64_t n;uint64_t got=0;while((n=zip_fread(in,buf,sizeof(buf)))>0){got+=n;if(got>st.size||!write_all(f,buf,n)){ok=0;break;}}if(n<0||got!=st.size||fflush(f)||fsync(fileno(f)))ok=0;if(zip_fclose(in))ok=0;if(fclose(f))ok=0;
@@ -518,6 +518,7 @@ done:
 static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
 {
     (void)unused;
+    if(!req||!res||!req->resource)return 0;
     if(!strcmp(req->resource,"/")&&req->method==WEB_METHOD_GET){
         if(!bx_web_ui)return 0;
         res->data=malloc(bx_world_page_len+1);if(!res->data)return 0;
@@ -582,12 +583,19 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     int is_backup=!strcmp(op,"backup")&&req->method==WEB_METHOD_POST&&parts==3&&bx_id_valid(id);
     int is_template=!strcmp(op,"template")&&req->method==WEB_METHOD_GET&&parts==2&&!strchr(strchr(route,'/')+1,'/');
     if(!is_import&&!is_backup&&!is_template)return error_reply(res,"Operacao invalida.");
-    if(is_import){bx_record r;if(bx_state_get(id,&r)){
-        if(strcmp(r.model,model_id))return error_reply(res,"Identificador ja usado com outro modelo.");
-        return record_reply(res,&r);
-    }}
     if(pthread_mutex_trylock(&bx_lock))return error_reply(res,"Console ocupado. Consulte o progresso antes de tentar novamente.");
-    int answer=0;save_entry_t* model=model_by_id(model_id);
+    int answer=0;
+    if(is_import){
+        bx_import_checkpoint("request_received");
+        if(req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP){bx_import_checkpoint("invalid_length");answer=error_reply(res,"Tamanho de envio invalido.");goto unlock;}
+        bx_import_checkpoint("receipt_lookup");
+        bx_record r;if(bx_state_get(id,&r)){
+            answer=strcmp(r.model,model_id)?error_reply(res,"Identificador ja usado com outro modelo."):record_reply(res,&r);
+            goto unlock;
+        }
+        bx_import_checkpoint("model_lookup");
+    }
+    save_entry_t* model=model_by_id(model_id);
     if(!model){answer=error_reply(res,"Mundo modelo nao encontrado. Atualize a lista.");goto unlock;}
     if(is_backup){
         if(create_backup(model,id)){char json[160];snprintf(json,sizeof(json),"{\"ok\":true,\"backupId\":\"%s\"}",id);answer=reply(res,json,".json");}
@@ -598,6 +606,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     if(is_import)snprintf(nonce,sizeof(nonce),"%s",id);
     else if(!random_hex(nonce,16)){answer=error_reply(res,"Falha ao criar uma sessao segura.");goto unlock;}
     snprintf(job,sizeof(job),BX_ROOT "jobs/%s",nonce);
+    if(is_import)bx_import_checkpoint("workspace_check");
     struct stat existing_job;
     if(bx_file_stat(job,&existing_job)==0 || errno!=ENOENT){
         answer=error_reply(res,"Pasta de trabalho existente ou inacessivel. Confira o historico antes de repetir.");
@@ -608,6 +617,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     snprintf(stage,sizeof(stage),"%sfiles/",job);
     snprintf(modelzip,sizeof(modelzip),"%smodel.zip",job);
     if(is_import){
+        bx_import_checkpoint("receipt_create");
         int start=bx_state_begin(id,model_id);
         if(start!=1){
             bx_record record;
@@ -615,6 +625,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
             goto unlock;
         }
     }
+    if(is_import)bx_import_checkpoint("workspace_create");
     if(mkdirs(stage)<0){answer=is_import?import_error(res,id,"Falha ao criar a pasta de trabalho."):error_reply(res,"Falha na pasta de trabalho.");goto cleanup;}
     if(is_template){
         bx_layout layout;const char* err=template_zip(model,modelzip,&layout);
@@ -634,20 +645,24 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
         goto cleanup;
     }
     uint64_t total=0;
+    bx_import_checkpoint("body_receive");
     if(!bx_state_update(BX_RECEIVING,0,req->content_length>0?(uint64_t)req->content_length:0,NULL,NULL)||!receive_zip(req,upload)){
         answer=import_error(res,id,"Envio incompleto ou limite de tamanho excedido.");goto cleanup;
     }
+    bx_import_checkpoint("archive_extract");
     if(!bx_state_update(BX_VALIDATING,0,0,NULL,NULL)||!extract_checked(upload,stage,&total,1)){
         answer=import_error(res,id,"Pacote corrompido ou estrutura ZIP invalida.");goto cleanup;
     }
     if(!bx_state_update(BX_PREPARING,0,total,NULL,NULL)){
         answer=import_error(res,id,"Falha ao registrar preparacao do modelo.");goto cleanup;
     }
+    bx_import_checkpoint("model_metadata");
     bx_layout layout;const char* template_error=template_zip(model,modelzip,&layout);
     if(template_error){answer=import_error(res,id,template_error);goto cleanup;}
     /* Keep the imported world separate from the normalized metadata archive. */
     char modelstage[512],model_level[512],meta_src[512],meta_dst[512];
     uint64_t model_size=0;
+    bx_import_checkpoint("metadata_copy");
     int header_ok=layout_join(modelstage,sizeof(modelstage),job,"model/")
         &&layout_join(model_level,sizeof(model_level),modelstage,"level.dat")
         &&layout_join(meta_src,sizeof(meta_src),modelstage,"sce_sys/")
@@ -657,12 +672,16 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     unsigned actual_files=0;total=0;
     if(header_ok)header_ok=tree_size(stage,0,&total,&actual_files);
     if(!header_ok){answer=import_error(res,id,"MODELO_PREPARACAO: falha ao copiar ou medir metadados locais.");goto cleanup;}
+    bx_import_checkpoint("world_validate");
     if(!validate_world(stage,model_level)){answer=import_error(res,id,"MAPA_VALIDACAO: cabecalho Bedrock ou manifesto invalido; confira a versao.");goto cleanup;}
     char new_id[64];
+    bx_import_checkpoint("save_install");
     if(!install_new(stage,total,model,&layout,new_id,sizeof(new_id))){answer=import_error(res,id,"Falha ao criar, verificar ou desmontar o novo save. Confira o historico antes de repetir.");goto cleanup;}
+    bx_import_checkpoint("receipt_finalize");
     if(!bx_state_update(BX_COMPLETE,total,total,NULL,new_id)){
         answer=import_error(res,id,"O save pode ter sido gravado, mas o registro falhou. Confira o Minecraft.");goto cleanup;
     }
+    bx_import_checkpoint("import_complete");
     bx_record complete;answer=bx_state_get(id,&complete)?record_reply(res,&complete):error_reply(res,"Falha ao confirmar o resultado.");
 cleanup:
     remove_job(job,0);rmdir(job);

@@ -6,7 +6,7 @@ let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
 let addonLibrary=[],levelScan=null,levelSource=null,savedTemplates=[],structureSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'4.1.3-candidate',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'4.1.4-candidate',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -403,7 +403,7 @@ async function connectConsole(token,usingSaved=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(![report.version,'4.1.2-candidate','4.1.1-candidate','4.1.0-candidate','4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
+    if(![report.version,'4.1.3-candidate','4.1.2-candidate','4.1.1-candidate','4.1.0-candidate','4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
     report.console=info;
     if(!info.chunkBytes){$('transfer-mode').value='legacy';if(lastContext?.transport==='chunk'){try{localStorage.setItem('bx-previous-chunk-context',JSON.stringify(lastContext));}catch{}lastContext=null;}}
     $('transfer-mode').disabled=!info.chunkBytes;

@@ -37,3 +37,7 @@ Logs da 4.1.1: Safe `safe_complete`; Legacy `receiver_ready`. A chamada MsgDialo
 ## 4.1.3: endurecimento após a primeira apresentação
 
 O arquivo da 4.1.2 informa `screen_visible`. A próxima chamada era a leitura do controle, mas falhas assíncronas também são possíveis. Esta candidata desativa áudio e animações decorativas, verifica inicialização de serviços e controle, limita redesenho e registra `screen_pad_read`, `screen_pad_button`, `screen_delay`, `screen_cycle_complete` e `screen_running`. `screen_running` indica que três ciclos retornaram. `screen_pad_unavailable` pode significar controle desconectado; a tela continua funcionando. Nenhum IP ou código é gravado no log. A causa exata do travamento e a execução física seguem pendentes.
+
+## 4.1.4 — Import diagnostics
+
+The user confirmed startup and template read, but import closes the app before progress. Send `/data/bx-world/import.log` if the problem persists. It contains only the version and stage; no pairing key or paths to user saves. The absence of a new trace means the import handler did not reach its first checkpoint, or writing it failed. The current import engine remains; PS4 HTTP worker stack is explicitly sized. No claim of confirmed cause or physical validation.

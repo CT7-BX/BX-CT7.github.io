@@ -14,7 +14,7 @@
 #define BX_LOG BX_DIAG_ROOT "/startup-legacy.log"
 #endif
 
-int bx_checkpoint(const char *stage)
+static int write_checkpoint(const char *stage, const char *destination, const char *temporary)
 {
     char record[96];
     size_t length = strlen(stage);
@@ -27,7 +27,6 @@ int bx_checkpoint(const char *stage)
     if (mkdir(BX_DIAG_ROOT, 0700) < 0 && errno != EEXIST)
         return 0;
 
-    const char *temporary = BX_LOG ".tmp";
     int file = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
     if (file < 0)
         return 0;
@@ -39,7 +38,7 @@ int bx_checkpoint(const char *stage)
     int saved = written == count && fsync(file) == 0;
     if (close(file) < 0)
         saved = 0;
-    if (!saved || rename(temporary, BX_LOG) < 0) {
+    if (!saved || rename(temporary, destination) < 0) {
         unlink(temporary);
         return 0;
     }
@@ -51,4 +50,15 @@ int bx_checkpoint(const char *stage)
         close(directory);
     }
     return 1;
+}
+
+int bx_checkpoint(const char *stage)
+{
+    return write_checkpoint(stage, BX_LOG, BX_LOG ".tmp");
+}
+
+/* Caller holds bx_lock; distinct file cannot overwrite startup evidence. */
+int bx_import_checkpoint(const char *stage)
+{
+    return write_checkpoint(stage, BX_DIAG_ROOT "/import.log", BX_DIAG_ROOT "/import.log.tmp");
 }

@@ -1,4 +1,6 @@
-# BX World Bridge 4.1.3 Candidate
+# BX World Bridge 4.1.4 Candidate
+
+O motor atual de importação foi preservado. Diagnóstico separado em `/data/bx-world/import.log` e pilha explícita nas threads HTTP do PS4. Teste físico pendente.
 
 Inicialização simplificada: sem áudio ou animações do Apollo, leitura do controle verificada, tela de conexão redesenhada em frequência reduzida e etapas detalhadas nos três primeiros quadros. Sem alteração nos mapas e backups.
 

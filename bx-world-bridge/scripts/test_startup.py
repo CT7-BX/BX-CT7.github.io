@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='bx-startup-') as folder:
                     '-o', str(safe)], check=True)
     subprocess.run([str(safe)], check=True)
     log = data / 'startup-safe.log'
-    expected = '4.1.3-candidate\nsafe_complete\n'
+    expected = '4.1.4-candidate\nsafe_complete\n'
     assert log.read_text() == expected
     for directory in ('history', 'backups', 'jobs', 'transfers'):
         (data / directory).mkdir()
@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#define BX_VERSION "4.1.3-candidate"
+#define BX_VERSION "4.1.4-candidate"
 #define BX_PORT 8087
 #define font_adonais_regular 0
 #define FONT_ALIGN_LEFT 0
@@ -148,3 +148,26 @@ int main(void){
     subprocess.run([*flags, str(harness), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
 print('Connection screen mock: rendering, input, missing renderer and draw failure passed.')
+
+# Import diagnostics use their own durable file and preserve the startup log.
+with tempfile.TemporaryDirectory(prefix='bx-import-trace-') as folder:
+    work=Path(folder)
+    data=work/'data'
+    harness=work/'trace.c'
+    harness.write_text(r'''
+#include <assert.h>
+#include "bx_startup.h"
+int main(void){
+    assert(bx_checkpoint("screen_running"));
+    assert(bx_import_checkpoint("receipt_create"));
+    assert(bx_import_checkpoint("body_receive"));
+    assert(!bx_import_checkpoint("invalid secret"));
+    return 0;
+}
+''')
+    binary=work/'trace'
+    subprocess.run([*flags, f'-DBX_DIAG_ROOT="{data}"', str(native/'bx_startup.c'),str(harness),'-o',str(binary)],check=True)
+    subprocess.run([str(binary)],check=True)
+    assert (data/'startup-legacy.log').read_text()=='4.1.4-candidate\\nscreen_running\\n'
+    assert (data/'import.log').read_text()=='4.1.4-candidate\\nbody_receive\\n'
+print('Independent import trace persistence passed.')

@@ -1,3 +1,7 @@
+## BX World Bridge 4.1.4 Candidate — Import hardening
+
+Retains 4.1.3 startup and current import engine. PS4 HTTP threads use an explicit checked 512 KiB stack, validates POST size before a new receipt, guards null ZIP entry names, and records the last import step independently in `/data/bx-world/import.log`. Existing saves and receipts preserved. Exact crash cause and physical validation remain pending.
+
 ## BX World Bridge 4.1.3 Candidate — Startup hardening
 
 The 4.1.2 physical log stopped at `screen_visible`. This update disables unrelated Apollo background music/audio startup and decorative animations, checks system and pad initialization, reduces connection redraw to approximately 10 Hz, handles controller read failure without using stale button state, records stages across the first three frame cycles, and replaces receiver startup error dialogs with diagnostic checkpoints. Network address retrieval is checked. Save import, editor and backup logic are retained. Physical validation is pending; the exact crash cause is not proven.
