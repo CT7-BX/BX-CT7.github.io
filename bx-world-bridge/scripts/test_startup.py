@@ -168,6 +168,6 @@ int main(void){
     binary=work/'trace'
     subprocess.run([*flags, f'-DBX_DIAG_ROOT="{data}"', str(native/'bx_startup.c'),str(harness),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
-    assert (data/'startup-legacy.log').read_text()=='4.1.4-candidate\\nscreen_running\\n'
-    assert (data/'import.log').read_text()=='4.1.4-candidate\\nbody_receive\\n'
+    assert (data/'startup-legacy.log').read_text()=='4.1.4-candidate\nscreen_running\n'
+    assert (data/'import.log').read_text()=='4.1.4-candidate\nbody_receive\n'
 print('Independent import trace persistence passed.')

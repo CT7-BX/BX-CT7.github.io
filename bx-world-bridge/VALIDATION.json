@@ -1,7 +1,7 @@
 {
   "version": "4.1.4-candidate",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
-  "build": "pending CI",
+  "build": "development branch; tests-only CI; no PKG",
   "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 4.1.4 pending",
   "implemented": [
     "bounded safe boot under separate title ID",
@@ -23,7 +23,9 @@
     "checked network startup and no startup error dialogs",
     "explicit checked 512 KiB PS4 HTTP worker stack",
     "independent import checkpoints",
-    "invalid length and null ZIP name guards"
+    "invalid length and null ZIP name guards",
+    "installed world snapshot as browser editor source",
+    "explicit new-save write of prepared metadata or player copy"
   ],
   "pending": [
     "native free storage query",
@@ -31,7 +33,9 @@
     "arbitrary region transfer",
     "1 GiB full streaming",
     "native incremental backups",
-    "native resumable transfer and turbo deliberately excluded from recovery build"
+    "native resumable transfer and turbo deliberately excluded from recovery build",
+    "transactional in-place edit of installed world",
+    "physical validation of the snapshot and import path"
   ],
   "limits": {
     "inputMiB": 256,

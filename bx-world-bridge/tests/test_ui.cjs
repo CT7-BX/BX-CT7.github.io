@@ -82,6 +82,18 @@ async function runUITests(fs,vm,platform,root) {
   await t.click('restore');
   const originalBackup=t.api.openZip(backup);
   check(t.uploads[2].entries.has('world_behavior_packs.json')===originalBackup.entries.has('world_behavior_packs.json'),'Backup restore ignores the queue pack choice');
+  t=setup();await connect(t);
+  await t.click('open-console-world');
+  check(t.node('console-world-source').textContent.includes('snapshot protegido'),'Installed world opens from a protected snapshot');
+  check(!t.node('prepare-copy').disabled&&t.node('install').disabled,'Snapshot enables editing but not the ordinary import queue');
+  check(t.sends===0,'Opening installed world must not write a new save');
+  t.node('edit-name').value='Copia editada';
+  await t.click('prepare-copy');
+  check(!t.node('save-edited-console').disabled,'Prepared metadata copy can be sent to PS4');
+  await t.click('save-edited-console');
+  check(t.sends===1&&t.node('status').textContent.includes('Original')===false&&t.node('status').textContent.includes('backup preservados'),'Explicit save creates a new world and preserves original');
+  await t.click('close-console-world');
+  check(t.node('prepare-copy').disabled&&t.node('save-edited-console').disabled,'Closing the snapshot clears editing source and candidate');
   t=setup('recovery-console');await connect(t);
   check(!t.node('connected').hidden,'Recovery receiver 3.5.1 stays compatible with the new editor');
   t=setup('network-after-write');await connect(t);await t.select();await t.click('install');

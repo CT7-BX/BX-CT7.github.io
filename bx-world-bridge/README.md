@@ -168,3 +168,7 @@ Conservative automatic optimization on independent simple item-only resource pac
 ## 3.5.0 Classic — Integration Studio (experimental)
 
 Persistent opt-in add-on library in IndexedDB; conservative independent resource pack version upgrades; unique case-only item texture reference correction; import verified simple MCSTRUCTURE templates via the existing strict single-WAL copy mechanism (no placement, no arbitrary terrain transfer); local differential backup with exact base length/CRC and changed-file comparison; sequential ZIP repack for player and structure copies, avoiding retention of all decoded entries; persistent bounded error history. Source input and verification still load archive buffers. No measured RAM or FPS improvement; 384/512 MiB limits unchanged. No native free-space measurement because the OpenOrbis statvfs implementation is not reliable without console testing. No terrain renderer. Physical PS4 validation pending. Structure format: https://wiki.bedrock.dev/nbt/mcstructure.html .
+
+## Desenvolvimento: Live World Editor
+
+Na branch de desenvolvimento, o mundo instalado selecionado é lido por snapshot protegido (backup nativo existente), sem seleção manual de um arquivo. As ferramentas de regras, jogadores, inventário, análise e estruturas usam esse snapshot. A gravação explícita de uma cópia preparada usa um novo save; o original não é sobrescrito. Limites do backup e do navegador continuam aplicáveis. Edição in-place e teste físico permanecem pendentes. Nenhum PKG é produzido pela branch de desenvolvimento.

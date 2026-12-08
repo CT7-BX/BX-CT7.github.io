@@ -587,7 +587,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     int answer=0;
     if(is_import){
         bx_import_checkpoint("request_received");
-        if(req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP){bx_import_checkpoint("invalid_length");answer=error_reply(res,"Tamanho de envio invalido.");goto unlock;}
+        if(!req->body||req->content_length<=0||(uint64_t)req->content_length>BX_MAX_ZIP){bx_import_checkpoint("invalid_length");answer=error_reply(res,"Tamanho de envio invalido.");goto unlock;}
         bx_import_checkpoint("receipt_lookup");
         bx_record r;if(bx_state_get(id,&r)){
             answer=strcmp(r.model,model_id)?error_reply(res,"Identificador ja usado com outro modelo."):record_reply(res,&r);
