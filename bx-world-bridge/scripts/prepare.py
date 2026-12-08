@@ -43,7 +43,7 @@ with Image.open(artwork) as source:
         dest=apollo/'sce_sys'/name
         with Image.open(dest) as old:
             size=old.size
-        ImageOps.fit(source,size,method=Image.Resampling.LANCZOS).save(dest,format='PNG',optimize=True)
+        ImageOps.fit(source,size,method=getattr(Image, "Resampling", Image).LANCZOS).save(dest,format='PNG',optimize=True)
 logo=base64.b64encode(artwork.read_bytes()).decode('ascii')
 core=(root/'web/core.js').read_text()
 page=(root/'web/index.html').read_text().replace('__BX_ICON_DATA__',logo).replace('/* CORE_PLACEHOLDER */',core).replace('/* CLIENT_PLACEHOLDER */',(root/'web/client.js').read_text()).replace('/* UI_PLACEHOLDER */',(root/'web/ui.js').read_text()).encode()
