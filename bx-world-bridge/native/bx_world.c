@@ -89,7 +89,7 @@ static int pair_create(char token[33])
 static int write_all(FILE* f,const void* data,size_t n)
 {return fwrite(data,1,n,f)==n;}
 static int copy_checked(const char* src,const char* dst)
-{unsigned char b[8192];FILE* in=fopen(src,"rb");if(!in)return 0;if(mkdirs(dst)<0){fclose(in);return 0;}FILE* out=fopen(dst,"wb");if(!out){fclose(in);return 0;}size_t n;int ok=1;while((n=fread(b,1,sizeof(b),in)))if(!write_all(out,b,n)){ok=0;break;}else bx_state_progress(n);if(ferror(in)||fflush(out)||fsync(fileno(out)))ok=0;if(fclose(out))ok=0;fclose(in);return ok;}
+{FILE* in=fopen(src,"rb");if(!in)return 0;if(mkdirs(dst)<0){fclose(in);return 0;}unsigned char* b=malloc(8192);if(!b){fclose(in);return 0;}FILE* out=fopen(dst,"wb");if(!out){free(b);fclose(in);return 0;}size_t n;int ok=1;while((n=fread(b,1,8192,in)))if(!write_all(out,b,n)){ok=0;break;}else bx_state_progress(n);if(ferror(in)||fflush(out)||fsync(fileno(out)))ok=0;if(fclose(out))ok=0;fclose(in);free(b);return ok;}
 
 /* Both ZIP directions reject symlinks; no traversal reaches the filesystem. */
 static int safe_rel(const char* p)
@@ -235,17 +235,19 @@ static int receive_zip(web_request_t* req,const char* path)
     FILE* file=fopen(path,"wb");
     if(!file)return 0;
 
-    unsigned char buffer[8192];
+    unsigned char* buffer=malloc(8192);
+    if(!buffer){fclose(file);return 0;}
     uint64_t remaining=(uint64_t)req->content_length;
     while(remaining){
-        int count=web_body_read(req,buffer,sizeof(buffer));
-        if(count<=0||(size_t)count>sizeof(buffer)||(uint64_t)count>remaining
+        int count=web_body_read(req,buffer,8192);
+        if(count<=0||(size_t)count>8192||(uint64_t)count>remaining
                 ||!write_all(file,buffer,(size_t)count))break;
         remaining-=(uint64_t)count;
         bx_state_progress((size_t)count);
     }
     int ok=remaining==0&&fflush(file)==0&&fsync(fileno(file))==0;
     if(fclose(file))ok=0;
+    free(buffer);
     return ok;
 }
 
@@ -265,7 +267,7 @@ static int unique_zip_names(const char** names,size_t count)
 }
 /* Flat archive: level.dat, db/, packs and sce_sys/. No outer export folders. */
 static int extract_checked(const char* zip_path,const char* dest,uint64_t* expanded,int skip_sony)
-{zip_t* z=zip_open(zip_path,ZIP_RDONLY|ZIP_CHECKCONS,NULL);if(!z)return 0;zip_int64_t count=zip_get_num_entries(z,0);int ok=count>0&&count<=BX_MAX_FILES;uint64_t total=0;unsigned char buf[8192];
+{zip_t* z=zip_open(zip_path,ZIP_RDONLY|ZIP_CHECKCONS,NULL);if(!z)return 0;zip_int64_t count=zip_get_num_entries(z,0);int ok=count>0&&count<=BX_MAX_FILES;uint64_t total=0;unsigned char* buf=ok?malloc(8192):NULL;if(!buf)ok=0;
  const char** names=ok?calloc((size_t)count,sizeof(*names)):NULL;
  if(!names)ok=0;
  if(ok){for(zip_uint64_t i=0;i<(zip_uint64_t)count;i++)names[i]=zip_get_name(z,i,0);ok=unique_zip_names(names,(size_t)count);}
@@ -275,8 +277,8 @@ static int extract_checked(const char* zip_path,const char* dest,uint64_t* expan
   if(st.size>BX_MAX_BYTES-total){ok=0;break;}total+=st.size;if(total>BX_MAX_BYTES){ok=0;break;}zip_uint8_t os;zip_uint32_t attr;if(zip_file_get_external_attributes(z,i,0,&os,&attr)==0&&os==ZIP_OPSYS_UNIX&&((attr>>16)&0170000)==0120000){ok=0;break;}
   if(skip_sony&&(!strcmp(st.name,"sce_sys")||!strncmp(st.name,"sce_sys/",8)))continue;
   char path[512];if(snprintf(path,sizeof(path),"%s%s",dest,st.name)>=(int)sizeof(path)){ok=0;break;}size_t len=strlen(st.name);if(st.name[len-1]=='/'){if(mkdirs(path)<0)ok=0;continue;}
-  if(mkdirs(path)<0){ok=0;break;}FILE* f=fopen(path,"wb");zip_file_t* in=zip_fopen_index(z,i,0);if(!f||!in){if(f)fclose(f);if(in)zip_fclose(in);ok=0;break;}zip_int64_t n;uint64_t got=0;while((n=zip_fread(in,buf,sizeof(buf)))>0){got+=n;if(got>st.size||!write_all(f,buf,n)){ok=0;break;}}if(n<0||got!=st.size||fflush(f)||fsync(fileno(f)))ok=0;if(zip_fclose(in))ok=0;if(fclose(f))ok=0;
- }if(zip_close(z)){zip_discard(z);ok=0;}*expanded=total;return ok;}
+  if(mkdirs(path)<0){ok=0;break;}FILE* f=fopen(path,"wb");zip_file_t* in=zip_fopen_index(z,i,0);if(!f||!in){if(f)fclose(f);if(in)zip_fclose(in);ok=0;break;}zip_int64_t n;uint64_t got=0;while((n=zip_fread(in,buf,8192))>0){got+=n;if(got>st.size||!write_all(f,buf,n)){ok=0;break;}}if(n<0||got!=st.size||fflush(f)||fsync(fileno(f)))ok=0;if(zip_fclose(in))ok=0;if(fclose(f))ok=0;
+ }free(buf);if(zip_close(z)){zip_discard(z);ok=0;}*expanded=total;return ok;}
 
 static uint16_t le16(const unsigned char* p){return p[0]|p[1]<<8;}
 static uint32_t le32(const unsigned char* p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
@@ -327,9 +329,10 @@ static int files_equal(const char* a,const char* b)
 {
     FILE* x=fopen(a,"rb");FILE* y=fopen(b,"rb");
     if(!x||!y){if(x)fclose(x);if(y)fclose(y);return 0;}
-    unsigned char xb[8192],yb[8192];int ok=1;size_t n,m;
-    do{n=fread(xb,1,sizeof(xb),x);m=fread(yb,1,sizeof(yb),y);if(n!=m||memcmp(xb,yb,n)){ok=0;break;}}while(n);
-    if(ferror(x)||ferror(y))ok=0;fclose(x);fclose(y);return ok;
+    unsigned char* buffers=malloc(16384);if(!buffers){fclose(x);fclose(y);return 0;}
+    unsigned char* xb=buffers;unsigned char* yb=buffers+8192;int ok=1;size_t n,m;
+    do{n=fread(xb,1,8192,x);m=fread(yb,1,8192,y);if(n!=m||memcmp(xb,yb,n)){ok=0;break;}}while(n);
+    if(ferror(x)||ferror(y))ok=0;fclose(x);fclose(y);free(buffers);return ok;
 }
 static int verify_tree(const char* src,const char* dst,unsigned depth,int skip_sony)
 {
@@ -433,15 +436,19 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,cons
     save.flags=SAVE_FLAG_PS4|SAVE_FLAG_HDD;save.type=FILE_TYPE_PS4;
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",stage);
     if(!patch_metadata(path,id,save.blocks)||!bx_state_update(BX_CREATING,0,total,NULL,id))return 0;
+    bx_import_checkpoint("save_mount");
     if(!orbis_SaveMount(&save,ORBIS_SAVE_DATA_MOUNT_MODE_RDWR|ORBIS_SAVE_DATA_MOUNT_MODE_CREATE2|ORBIS_SAVE_DATA_MOUNT_MODE_COPY_ICON,mount))return 0;
     target_len=snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,mount);
     char world_target[512]={0},meta_source[512]={0},meta_target[512]={0};
     int ok=target_len>=0&&(size_t)target_len<sizeof(target)&&layout_join(world_target,sizeof(world_target),target,layout->root)
         &&layout_join(meta_source,sizeof(meta_source),stage,"sce_sys/")
         &&layout_join(meta_target,sizeof(meta_target),target,"sce_sys/");
+    bx_import_checkpoint("save_copy");
     if(ok)ok=bx_state_update(BX_COPYING,0,total,NULL,id)&&mkdirs(world_target)>=0
         &&mkdirs(meta_target)>=0&&copy_tree(stage,world_target,0,1)&&copy_tree(meta_source,meta_target,0,0);
+    bx_import_checkpoint("save_verify");
     if(ok)ok=bx_state_update(BX_VERIFYING,total,total,NULL,id)&&verify_tree(stage,world_target,0,1)&&verify_tree(meta_source,meta_target,0,0);
+    bx_import_checkpoint("save_finalize");
     if(ok)ok=bx_state_update(BX_FINALIZING,total,total,NULL,id);
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",target);
     sfo_patch_t patch={.user_id=apollo_config.user_id,.account_id=apollo_config.account_id,.psid=(uint8_t*)apollo_config.psid,.directory=id};
@@ -456,6 +463,7 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,cons
     }
     if(ok)ok=orbis_UpdateSaveParams(&save,"Minecraft",name,"Importado pelo BX World Bridge",0);
     if(ok){char a[512],b[512];snprintf(a,sizeof(a),"%ssce_sys/icon0.png",target);snprintf(b,sizeof(b),SAVE_ICON_PATH_HDD "%s/%s_icon0.png",apollo_config.user_id,BX_TITLE,id);if(regular_file(a))ok=copy_checked(a,b);}
+    bx_import_checkpoint("save_unmount");
     int unmounted=orbis_SaveUmount(mount);
     /* Never delete a still-mounted save after an unmount failure. */
     if(!unmounted)return 0;
@@ -652,6 +660,7 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     if(is_import)bx_import_checkpoint("workspace_create");
     if(mkdirs(stage)<0){answer=is_import?import_error(res,id,"Falha ao criar a pasta de trabalho."):error_reply(res,"Falha na pasta de trabalho.");goto cleanup;}
     if(is_template){
+        bx_import_checkpoint("template_begin");
         bx_layout layout;const char* err=template_zip(model,modelzip,&layout);
         if(!err){
             FILE* f=fopen(modelzip,"rb");
