@@ -6,7 +6,7 @@ let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
 let addonLibrary=[],levelScan=null,levelSource=null,savedTemplates=[],structureSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'3.5.0',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'3.5.1',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -62,6 +62,7 @@ function pairControls(){
 function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
 function controls(value=busy){
   busy=value;for(const id of ['key','connect','model','world','backups','performance-profile','isolate-sky','addon-files','edit-name','edit-difficulty','edit-mode','edit-x','edit-y','edit-z','recover-meta','transfer-mode','copy-profile','texture-input','texture-factor','world-search','auto-backup',...ruleKeys.map(k=>'rule-'+k)])$(id).disabled=busy;
+  $('transfer-mode').disabled=busy||!client||!report.console?.chunkBytes;
   $('refresh').disabled=busy||!client;$('install').disabled=busy||!client||!models.length||!$('world').files.length||runComplete;
   $('backup').disabled=busy||!client||!models.length;
   $('restore').disabled=busy||!client||!models.length||!backups.length;
@@ -369,10 +370,11 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(info.version!=='3.5.0')throw new Error('Instale o PKG BX World Bridge 3.5.0 no PS4 para usar esta página.');
+    if(info.version!=='3.5.1')throw new Error('Instale o PKG BX World Bridge 3.5.1 no PS4 para usar esta página.');
     report.console=info;
+    if(!info.chunkBytes){$('transfer-mode').value='legacy';if(lastContext?.transport==='chunk'){try{localStorage.setItem('bx-previous-chunk-context',JSON.stringify(lastContext));}catch{}lastContext=null;}}
     $('transfer-mode').disabled=!info.chunkBytes;
-    $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis; Turbo adaptável até 16 MiB nesta versão. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo clássico disponível; a retomada por blocos não foi iniciada pelo PS4.';
+    $('transfer-note').textContent=info.chunkBytes?'Blocos de 4 MiB com retomada disponíveis; Turbo adaptável até 16 MiB nesta versão. Mantenha o aplicativo aberto; se cair, selecione o mesmo mapa, modelo e perfil.':'Modo de recuperação clássico (0.6.0): envio integral. Se havia envio por blocos, confira o histórico antes de importar novamente; os arquivos temporários anteriores não foram apagados.';
     $('metrics').replaceChildren(...['BX '+info.version,'Firmware '+info.firmware,info.titleId].map(text=>{const e=document.createElement('span');e.textContent=text;return e;}));
     $('diagnosis').textContent='Conexão HTTP local confirmada. Firmware '+info.firmware+'. Verificação de carregamento no Minecraft pendente.';
     await lists();$('connected').hidden=false;
@@ -422,7 +424,7 @@ $('test-map').addEventListener('click',async()=>{
   try{
     for(const file of Array.from($('world').files)){
       try{
-        if(file.size>Bridge.limits.input)throw new Error('Arquivo acima de 384 MiB.');
+        if(file.size>Bridge.limits.input)throw new Error('Arquivo acima de 256 MiB.');
         const info=await Bridge.inspectMap(await file.arrayBuffer(),message=>status(message));
         checks.push({file:file.name,ok:true,...info});
         if($('world').files.length===1)setIsolation(file,[...info.performance.isolation.map(p=>({...p,action:'disable'})),...info.addons.packs.filter(p=>info.addons.activationCandidates.includes(p.id)).map(p=>({...p,action:'enable'}))]);

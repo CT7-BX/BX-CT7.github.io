@@ -2,7 +2,7 @@
 'use strict';
 const Bridge = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder('utf-8', {fatal:true});
-  const LIMIT = 512 * 1024 * 1024, FILE_LIMIT = 384 * 1024 * 1024;
+  const LIMIT = 512 * 1024 * 1024, FILE_LIMIT = 256 * 1024 * 1024;
   const fail = message => { throw new Error(message); };
   const u8 = value => value instanceof Uint8Array ? value : new Uint8Array(value);
   const view = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -30,7 +30,7 @@ const Bridge = (() => {
     if(p!==expected)fail('ZIP incompleto após descompactar.'); return out;
   }
   function openZip(input) {
-    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 384 MiB nesta versão.');
+    const bytes=u8(input), d=view(bytes); if(bytes.length>FILE_LIMIT)fail('Cada arquivo de entrada deve ter no máximo 256 MiB nesta versão.');
     if(bytes.length<22)fail('Arquivo inválido: selecione um .mcworld ou ZIP.');
     let end=-1;
     for(let p=bytes.length-22;p>=Math.max(0,bytes.length-65557);p--)if(d.getUint32(p,true)===0x06054b50 && p+22+d.getUint16(p+20,true)===bytes.length){end=p;break;}
@@ -476,12 +476,12 @@ const Bridge = (() => {
     if(options.reorderPack){if(options.enablePack||options.isolatePack||profile!=='original')fail('Use a alteração de ordem em uma cópia separada.');const id=String(options.reorderPack.id).toLowerCase(),direction=options.reorderPack.direction;files.set('world_resource_packs.json',enc.encode(JSON.stringify(reorderResource(audit,id,direction))));reordered={id,direction};}
     const textures=options.optimizeTextures?await optimizeItemTextures(files,options.resizeTexture,onProgress):null;
     const bytes=zipStore(files,true);
-    if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 384 MiB no formato atual; não poderá ser importada por esta versão.');
+    if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 256 MiB no formato atual; não poderá ser importada por esta versão.');
     return {bytes,changes,recovery,isolated,activated,reordered,optimization,textures,upgrade,textureFixes,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'3.5.0',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'3.5.1',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {

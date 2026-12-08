@@ -1,3 +1,7 @@
+# BX World Bridge 3.5.1 Classic — Recovery (experimental)
+
+Restore the native receiver from 0.6.0 (last console-working version reported by the user), including 256 MiB input and 512 MiB expanded limits. Compile without the later native transfer journal; use the original whole-archive transport and keep the newer browser editor. Resumable chunks, Turbo and pause are temporarily unavailable. Existing worlds, receipts and staged files are not intentionally deleted. Check the history before retrying any previously uncertain transfer. The cause of CE-34878-0 is not yet confirmed; physical console validation remains required.
+
 # BX World Bridge 3.5.0 Classic — Integration Studio (experimental)
 
 - Persistent local add-on library and error history.

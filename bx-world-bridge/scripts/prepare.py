@@ -10,7 +10,7 @@ header+='\n'.join(','.join(str(x) for x in page[p:p+32])+',' for p in range(0,le
 header+='\n};\nstatic const unsigned long bx_world_page_len = sizeof(bx_world_page);\n'
 (apollo/'include/bx_world_page.h').write_text(header)
 for item in (root/'native').iterdir():
-    if item.suffix in ('.c','.h'):shutil.copy(item,apollo/('source' if item.suffix=='.c' else 'include')/item.name)
+    if item.suffix in ('.c','.h') and item.stem != 'bx_transfer':shutil.copy(item,apollo/('source' if item.suffix=='.c' else 'include')/item.name)
 # Upstream saves.h has no include guard; BX is included by both main and adapter.
 p=apollo/'include/saves.h'
 p.write_text('#pragma once\n'+p.read_text())
@@ -38,7 +38,7 @@ start='''\t/* BX opens its local receiver after all Apollo services are initiali
 s=s.replace('#include "saves.h"','#include "saves.h"\n#include "bx_world.h"',1).replace(anchor,start+anchor)
 s=s.replace('update_callback(!apollo_config.update);','/* BX uses explicit package updates. */')
 p.write_text(s)
-p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 03.50').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
+p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 03.51').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
 # Preserve the upstream credits and license while separating this fork's data.
 for p in (apollo/'include').glob('*.h'):
     s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')

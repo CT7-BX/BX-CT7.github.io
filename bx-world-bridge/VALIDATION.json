@@ -1,8 +1,8 @@
 {
-  "version": "3.5.0",
-  "base": "3.4.0-classic",
+  "version": "3.5.1",
+  "base": "0.6.0 native receiver + 3.5.0 browser editor",
   "build": "pending CI",
-  "ps4_execution": "not tested",
+  "ps4_execution": "pending physical test; 3.5.0 reported CE-34878-0",
   "implemented": [
     "local IndexedDB library",
     "controlled resource pack upgrade",
@@ -17,10 +17,11 @@
     "full terrain renderer",
     "arbitrary region transfer",
     "1 GiB full streaming",
-    "native incremental backups"
+    "native incremental backups",
+    "native resumable transfer and turbo deliberately excluded from recovery build"
   ],
   "limits": {
-    "inputMiB": 384,
+    "inputMiB": 256,
     "expandedMiB": 512
   }
 }
