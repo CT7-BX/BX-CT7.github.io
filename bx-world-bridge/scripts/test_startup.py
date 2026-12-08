@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='bx-startup-') as folder:
                     '-o', str(safe)], check=True)
     subprocess.run([str(safe)], check=True)
     log = data / 'startup-safe.log'
-    expected = '4.1.1-candidate\nsafe_complete\n'
+    expected = '4.1.2-candidate\nsafe_complete\n'
     assert log.read_text() == expected
     for directory in ('history', 'backups', 'jobs', 'transfers'):
         (data / directory).mkdir()
@@ -92,3 +92,53 @@ int main(int argc, char **argv)
     subprocess.run([str(legacy), str(work / 'upload.zip')], check=True)
 
 print('Safe boot, checkpoint persistence, dbglogger ABI and bounded legacy upload passed with ASan/UBSan.')
+
+# Compile the actual connection screen against a small SDL/pad/font mock.
+# Assert that first-frame rendering and error checkpoints do not use MsgDialog.
+source = (native / 'bx_world.c').read_text()
+screen = source[source.index('static int bx_connection_screen('):source.index('int bx_world_open(list_t* saves)')]
+assert 'show_message' not in screen and 'sceMsgDialog' not in screen
+with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
+    work = Path(folder)
+    harness = work / 'screen.c'
+    harness.write_text(r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#define BX_VERSION "4.1.2-candidate"
+#define BX_PORT 8087
+#define font_adonais_regular 0
+#define FONT_ALIGN_LEFT 0
+#define APP_FONT_COLOR 0xFFFFFF00u
+#define ORBIS_PAD_BUTTON_CIRCLE 1
+static void* renderer;
+static char bx_key[33] = "0123456789abcdef0123456789abcdef";
+static const char* stage;
+static int frames, fail_clear, saw_address, saw_code;
+static int bx_checkpoint(const char* s){stage=s;return 1;}
+static void SetCurrentFont(int n){(void)n;}
+static void SetFontAlign(int n){(void)n;}
+static void SetFontColor(unsigned int c,unsigned int b){(void)c;(void)b;}
+static void SetFontSize(int x,int y){(void)x;(void)y;}
+static void DrawString(int x,int y,const char* s){(void)x;(void)y;if(!strcmp(s,"http://192.168.1.5:8087"))saw_address=1;if(!strcmp(s,"Codigo: 0123456789abcdef0123456789abcdef"))saw_code=1;}
+static int SDL_SetRenderDrawColor(void* r,int a,int b,int c,int d){(void)r;(void)a;(void)b;(void)c;(void)d;return 0;}
+static int SDL_RenderClear(void* r){(void)r;return fail_clear?-1:0;}
+static void SDL_RenderPresent(void* r){(void)r;frames++;}
+static void orbisPadUpdate(void){}
+static int orbisPadGetButtonPressed(int b){assert(b==1);return frames>=2;}
+static void SDL_Delay(int n){assert(n==16);}
+''' + screen + r'''
+int main(void){
+    assert(!bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_no_renderer"));
+    renderer=&frames;fail_clear=1;
+    assert(!bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_render_error"));
+    fail_clear=0;
+    assert(bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_closed"));
+    assert(frames==2 && saw_address && saw_code);
+    return 0;
+}
+''')
+    binary = work / 'screen'
+    subprocess.run([*flags, str(harness), '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
+print('Connection screen mock: rendering, input, missing renderer and draw failure passed.')

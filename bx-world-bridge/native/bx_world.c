@@ -21,6 +21,8 @@
 #include "bx_web_abi.h"
 #include "saves.h"
 #include "menu.h"
+#include "libfont.h"
+#include "orbisPad.h"
 #include "common.h"
 #include "sfo.h"
 #include "bx_world.h"
@@ -667,6 +669,50 @@ cleanup:
 unlock:
     pthread_mutex_unlock(&bx_lock);return answer;
 }
+/* Render the receiver with Apollo's initialized SDL renderer, not MsgDialog.
+ * First-frame checkpoints are durable; no address or pairing key is logged. */
+static int bx_connection_screen(const char* ip)
+{
+    bx_checkpoint("screen_enter");
+    if (!renderer) { bx_checkpoint("screen_no_renderer"); return 0; }
+    char address[64], code[64];
+    snprintf(address,sizeof(address),"http://%.15s:%d",ip,BX_PORT);
+    snprintf(code,sizeof(code),"Codigo: %.32s",bx_key);
+    bx_checkpoint("screen_font");
+    SetCurrentFont(font_adonais_regular);
+    SetFontAlign(FONT_ALIGN_LEFT);
+    SetFontColor(APP_FONT_COLOR | 0xFF,0);
+    int first=1;
+    for (;;) {
+        if(first) bx_checkpoint("screen_clear");
+        if(SDL_SetRenderDrawColor(renderer,12,20,28,255)<0 ||
+           SDL_RenderClear(renderer)<0) {
+            bx_checkpoint("screen_render_error");
+            return 0;
+        }
+        if(first) bx_checkpoint("screen_text");
+        SetFontSize(68,60);
+        DrawString(110,100,"BX World Bridge " BX_VERSION);
+        SetFontSize(48,42);
+        DrawString(110,240,"Abra no celular conectado a mesma rede:");
+        DrawString(110,340,address);
+        DrawString(110,440,code);
+        DrawString(110,590,"Pareie somente dispositivos de confianca.");
+        DrawString(110,670,"Mantenha esta tela aberta durante a transferencia.");
+        DrawString(110,840,"Pressione CIRCULO para encerrar.");
+        if(first) bx_checkpoint("screen_present");
+        SDL_RenderPresent(renderer);
+        if(first) bx_checkpoint("screen_visible");
+        orbisPadUpdate();
+        if(!first && orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) break;
+        first=0;
+        SDL_Delay(16);
+    }
+    memset(code,0,sizeof(code));
+    bx_checkpoint("screen_closed");
+    return 1;
+}
+
 int bx_world_open(list_t* saves)
 {
     bx_checkpoint("receiver_index");
@@ -685,11 +731,11 @@ int bx_world_open(list_t* saves)
     bx_checkpoint("receiver_server_start");
     if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return 0;}
     bx_checkpoint("receiver_ready");
-    show_message("BX World Bridge " BX_VERSION " - experimental\n\nNo celular, abra:\nhttp://%s:%d\n\nCodigo: %s\n\nPareie somente dispositivos de confianca.\nMantenha esta tela aberta durante a transferencia.\nPressione OK somente para encerrar.",info.ip_address,BX_PORT,bx_key);
-    bx_checkpoint("receiver_server_stop");
+    int screen_ok=bx_connection_screen(info.ip_address);
+    if(screen_ok) bx_checkpoint("receiver_server_stop");
     web_server_stop();memset(bx_key,0,sizeof(bx_key));
     if(bx_owned_list){UnloadGameList(bx_owned_list);bx_owned_list=NULL;}
-    bx_checkpoint("receiver_closed");
-    return 1;
+    if(screen_ok) bx_checkpoint("receiver_closed");
+    return screen_ok;
 }
 

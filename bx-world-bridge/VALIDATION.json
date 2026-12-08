@@ -1,8 +1,8 @@
 {
-  "version": "4.1.1-candidate",
+  "version": "4.1.2-candidate",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
   "build": "pending CI",
-  "ps4_execution": "pending physical test; 3.5.0 reported CE-34878-0",
+  "ps4_execution": "4.1.1 Safe completed; Legacy stopped at receiver_ready (user logs). 4.1.2 requires console test.",
   "implemented": [
     "bounded safe boot under separate title ID",
     "durable fixed-stage startup checkpoints",
@@ -14,7 +14,9 @@
     "simple structure template import",
     "local differential backup",
     "sequential repack",
-    "persistent bounded error history"
+    "persistent bounded error history",
+    "direct SDL connection screen without MsgDialog",
+    "first-frame checkpoints and host screen simulation"
   ],
   "pending": [
     "native free storage query",

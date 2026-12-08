@@ -1,4 +1,6 @@
-# BX World Bridge 4.1.1 Candidate
+# BX World Bridge 4.1.2 Candidate
+
+A tela de conexão agora usa o renderizador SDL já inicializado, sem a caixa de diálogo do sistema. Pressione CIRCULO para encerrar. O diagnóstico físico da 4.1.1 parou em `receiver_ready`; ainda não comprova a causa do travamento.
 
 O pré-lançamento inclui duas variantes para teste físico. **Safe** faz uma sondagem mínima de startup com ícone próprio. **Legacy** mantém o receptor clássico e o editor atualizado. Veja a [comparação, os checkpoints e a sequência de teste](DIAGNOSTICS.md).
 
