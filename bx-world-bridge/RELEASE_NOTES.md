@@ -1,3 +1,7 @@
+## BX World Bridge 4.1.3 Candidate — Startup hardening
+
+The 4.1.2 physical log stopped at `screen_visible`. This update disables unrelated Apollo background music/audio startup and decorative animations, checks system and pad initialization, reduces connection redraw to approximately 10 Hz, handles controller read failure without using stale button state, records stages across the first three frame cycles, and replaces receiver startup error dialogs with diagnostic checkpoints. Network address retrieval is checked. Save import, editor and backup logic are retained. Physical validation is pending; the exact crash cause is not proven.
+
 ## BX World Bridge 4.1.2 Candidate — Connection screen recovery
 
 Physical 4.1.1 logs showed `safe_complete` and `receiver_ready`. This build removes the system message dialog from the successful connection path and displays the IP and pairing code through the existing SDL renderer instead. Circle closes the receiver. First-frame checkpoints isolate font setup, clear, text rendering and presentation; no IP or key is written to diagnostic logs. The original cause is not yet proven. No changes to world import or saves. Physical test pending.

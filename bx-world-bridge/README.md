@@ -1,4 +1,6 @@
-# BX World Bridge 4.1.2 Candidate
+# BX World Bridge 4.1.3 Candidate
+
+Inicialização simplificada: sem áudio ou animações do Apollo, leitura do controle verificada, tela de conexão redesenhada em frequência reduzida e etapas detalhadas nos três primeiros quadros. Sem alteração nos mapas e backups.
 
 A tela de conexão agora usa o renderizador SDL já inicializado, sem a caixa de diálogo do sistema. Pressione CIRCULO para encerrar. O diagnóstico físico da 4.1.1 parou em `receiver_ready`; ainda não comprova a causa do travamento.
 

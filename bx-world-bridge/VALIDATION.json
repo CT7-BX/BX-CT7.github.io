@@ -1,8 +1,8 @@
 {
-  "version": "4.1.2-candidate",
+  "version": "4.1.3-candidate",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
   "build": "pending CI",
-  "ps4_execution": "4.1.1 Safe completed; Legacy stopped at receiver_ready (user logs). 4.1.2 requires console test.",
+  "ps4_execution": "4.1.2 user log reached screen_visible, then CE-34878-0; 4.1.3 not tested",
   "implemented": [
     "bounded safe boot under separate title ID",
     "durable fixed-stage startup checkpoints",
@@ -16,7 +16,11 @@
     "sequential repack",
     "persistent bounded error history",
     "direct SDL connection screen without MsgDialog",
-    "first-frame checkpoints and host screen simulation"
+    "first-frame checkpoints and host screen simulation",
+    "remove unused Apollo audio and animations",
+    "checked pad initialization and polling",
+    "first three frame cycle checkpoints",
+    "checked network startup and no startup error dialogs"
   ],
   "pending": [
     "native free storage query",

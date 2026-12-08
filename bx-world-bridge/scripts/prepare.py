@@ -97,8 +97,27 @@ for anchor, stage in (
     s=replace_once(s, '\t'+anchor, f'\t{guard}bx_checkpoint("{stage}");\n\t'+anchor)
 s=replace_once(s, '\torbisPadFinish();', '\torbisPadFinish();\n\tif (bx_run_ok) bx_checkpoint("legacy_complete");')
 s=s.replace('update_callback(!apollo_config.update);','/* BX uses explicit package updates. */')
+# The bridge never uses Apollo background music or decorative animations.
+# Keep the normal receiver libraries and saved data; avoid unrelated audio
+# initialization/threads and the corresponding close on an unopened handle.
+audio_start=s.index('\t// Initialize audio output library')
+audio_end=s.index('\t// Create a window context',audio_start)
+# Preserve the checkpoint for the window, inserted above.
+audio_end=s.rfind('\tbx_checkpoint("sdl_window");',audio_start,audio_end)
+assert audio_end>=audio_start
+s=s[:audio_start]+s[audio_end:]
+s=replace_once(s,'\tbx_checkpoint("audio_init");\n','')
+s=replace_once(s,'\tsceAudioOutClose(audio);','\tif (audio > 0) sceAudioOutClose(audio);')
+s=replace_once(s,'\tSDL_CreateThread(&LoadSounds, "audio_thread", NULL);','\t/* BX: no background music thread. */')
+s=replace_once(s,'\tDraw_MainMenu_Ani();','\t/* BX: no menu animation. */')
+s=replace_once(s,'\tdrawSplashLogo(1);','\t/* BX: no splash animation. */')
+s=replace_once(s,'\tdrawSplashLogo(-1);','\t/* BX: no splash animation. */')
+s=replace_once(s,'\tif (apollo_config.doAni)\n\t\tdrawEndLogo();','\t/* BX: no exit animation. */')
+s=replace_once(s,'\tinitInternal();','\tif (!initInternal()) { bx_checkpoint("system_modules_error"); return -1; }')
+s=replace_once(s,'\tinitPad();','\tif (!initPad()) { bx_checkpoint("pad_init_error"); return -1; }')
+
 p.write_text(s)
-p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 04.12').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
+p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 04.13').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
 # Preserve the upstream credits and license while separating this fork's data.
 for p in (apollo/'include').glob('*.h'):
     s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')

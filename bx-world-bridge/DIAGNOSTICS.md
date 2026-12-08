@@ -33,3 +33,7 @@ A preparação local de mapas, add-ons, inventário e backups permanece no edito
 ## 4.1.2: teste dirigido pela evidência física
 
 Logs da 4.1.1: Safe `safe_complete`; Legacy `receiver_ready`. A chamada MsgDialog foi removida do caminho de conexão bem-sucedida. O novo log usa `screen_enter`, `screen_font`, `screen_clear`, `screen_text`, `screen_present`, `screen_visible`, `screen_closed`, `screen_no_renderer` e `screen_render_error`. Envie apenas as duas linhas do log após falha. A tela usa CIRCULO para sair. Não apague mundos nem backups. O checkpoint `screen_visible` significa que SDL_RenderPresent retornou, não que o usuário necessariamente viu a tela. O teste host simula o renderizador; não prova compatibilidade física.
+
+## 4.1.3: endurecimento após a primeira apresentação
+
+O arquivo da 4.1.2 informa `screen_visible`. A próxima chamada era a leitura do controle, mas falhas assíncronas também são possíveis. Esta candidata desativa áudio e animações decorativas, verifica inicialização de serviços e controle, limita redesenho e registra `screen_pad_read`, `screen_pad_button`, `screen_delay`, `screen_cycle_complete` e `screen_running`. `screen_running` indica que três ciclos retornaram. `screen_pad_unavailable` pode significar controle desconectado; a tela continua funcionando. Nenhum IP ou código é gravado no log. A causa exata do travamento e a execução física seguem pendentes.

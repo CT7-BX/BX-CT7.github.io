@@ -669,8 +669,8 @@ cleanup:
 unlock:
     pthread_mutex_unlock(&bx_lock);return answer;
 }
-/* Render the receiver with Apollo's initialized SDL renderer, not MsgDialog.
- * First-frame checkpoints are durable; no address or pairing key is logged. */
+/* Connection screen: bounded redraw rate, checked input and durable
+ * checkpoints for the first three cycles. No runtime secrets in logs. */
 static int bx_connection_screen(const char* ip)
 {
     bx_checkpoint("screen_enter");
@@ -682,15 +682,17 @@ static int bx_connection_screen(const char* ip)
     SetCurrentFont(font_adonais_regular);
     SetFontAlign(FONT_ALIGN_LEFT);
     SetFontColor(APP_FONT_COLOR | 0xFF,0);
-    int first=1;
+    unsigned frames=0;
+    int result=0, pad_failed=0;
     for (;;) {
-        if(first) bx_checkpoint("screen_clear");
+        int trace=frames<3;
+        if(trace) bx_checkpoint("screen_clear");
         if(SDL_SetRenderDrawColor(renderer,12,20,28,255)<0 ||
            SDL_RenderClear(renderer)<0) {
             bx_checkpoint("screen_render_error");
-            return 0;
+            break;
         }
-        if(first) bx_checkpoint("screen_text");
+        if(trace) bx_checkpoint("screen_text");
         SetFontSize(68,60);
         DrawString(110,100,"BX World Bridge " BX_VERSION);
         SetFontSize(48,42);
@@ -700,17 +702,34 @@ static int bx_connection_screen(const char* ip)
         DrawString(110,590,"Pareie somente dispositivos de confianca.");
         DrawString(110,670,"Mantenha esta tela aberta durante a transferencia.");
         DrawString(110,840,"Pressione CIRCULO para encerrar.");
-        if(first) bx_checkpoint("screen_present");
+        if(trace) bx_checkpoint("screen_present");
         SDL_RenderPresent(renderer);
-        if(first) bx_checkpoint("screen_visible");
-        orbisPadUpdate();
-        if(!first && orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)) break;
-        first=0;
-        SDL_Delay(16);
+        if(trace) bx_checkpoint("screen_pad_read");
+        int pad_status=orbisPadUpdate();
+        if(pad_status==0){
+            if(trace) bx_checkpoint("screen_pad_button");
+            if(frames && orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)){
+                /* Do not intentionally interrupt an active import/backup. */
+                if(pthread_mutex_trylock(&bx_lock)==0){
+                    pthread_mutex_unlock(&bx_lock);
+                    result=1; break;
+                }
+            }
+            if(pad_failed){bx_checkpoint("screen_pad_recovered");pad_failed=0;}
+        }else if(!pad_failed){
+            bx_checkpoint("screen_pad_unavailable");pad_failed=1;
+        }
+        if(trace) bx_checkpoint("screen_delay");
+        SDL_Delay(100);
+        if(trace) bx_checkpoint("screen_cycle_complete");
+        if(frames<3){
+            frames++;
+            if(frames==3)bx_checkpoint("screen_running");
+        }
     }
     memset(code,0,sizeof(code));
-    bx_checkpoint("screen_closed");
-    return 1;
+    if(result)bx_checkpoint("screen_closed");
+    return result;
 }
 
 int bx_world_open(list_t* saves)
@@ -719,17 +738,18 @@ int bx_world_open(list_t* saves)
     bx_owned_list=NULL;index_models(saves);
     bx_checkpoint("receiver_history");
     if(mkdirs(BX_ROOT "history/")<0||mkdirs(BX_ROOT "backups/")<0||!bx_state_init(BX_ROOT "history/")){
-        show_message("BX World Bridge: nao foi possivel iniciar o registro das operacoes.");return 0;
+        bx_checkpoint("receiver_history_error");return 0;
     }
     snprintf(bx_pair_dir,sizeof(bx_pair_dir),BX_ROOT "pairs/%08x/",(unsigned)apollo_config.user_id);
     if(mkdirs(bx_pair_dir)<0){bx_pair_dir[0]=0;}
     bx_web_ui = access(BX_ROOT "no-web-ui", F_OK) != 0;
     bx_checkpoint("receiver_random");
-    if(!random_hex(bx_key,16)){show_message("BX World Bridge: falha ao obter aleatoriedade do sistema.");return 0;}
+    if(!random_hex(bx_key,16)){bx_checkpoint("receiver_random_error");memset(bx_key,0,sizeof(bx_key));return 0;}
     bx_checkpoint("receiver_net_info");
-    OrbisNetCtlInfo info;memset(&info,0,sizeof(info));sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info);
+    OrbisNetCtlInfo info;memset(&info,0,sizeof(info));
+    if(sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS,&info)<0 || !info.ip_address[0]){bx_checkpoint("receiver_net_error");memset(bx_key,0,sizeof(bx_key));return 0;}
     bx_checkpoint("receiver_server_start");
-    if(!web_server_start(BX_PORT,bx_handler,NULL)){show_message("BX World Bridge: falha ao iniciar a conexao local.");return 0;}
+    if(!web_server_start(BX_PORT,bx_handler,NULL)){bx_checkpoint("receiver_server_error");memset(bx_key,0,sizeof(bx_key));return 0;}
     bx_checkpoint("receiver_ready");
     int screen_ok=bx_connection_screen(info.ip_address);
     if(screen_ok) bx_checkpoint("receiver_server_stop");

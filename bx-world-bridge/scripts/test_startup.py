@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='bx-startup-') as folder:
                     '-o', str(safe)], check=True)
     subprocess.run([str(safe)], check=True)
     log = data / 'startup-safe.log'
-    expected = '4.1.2-candidate\nsafe_complete\n'
+    expected = '4.1.3-candidate\nsafe_complete\n'
     assert log.read_text() == expected
     for directory in ('history', 'backups', 'jobs', 'transfers'):
         (data / directory).mkdir()
@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#define BX_VERSION "4.1.2-candidate"
+#define BX_VERSION "4.1.3-candidate"
 #define BX_PORT 8087
 #define font_adonais_regular 0
 #define FONT_ALIGN_LEFT 0
@@ -114,7 +114,10 @@ with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
 static void* renderer;
 static char bx_key[33] = "0123456789abcdef0123456789abcdef";
 static const char* stage;
-static int frames, fail_clear, saw_address, saw_code;
+static int frames, fail_clear, saw_address, saw_code, pad_calls, pad_fail, lock_busy;
+static int bx_lock;
+static int pthread_mutex_trylock(int* m){(void)m;return lock_busy;}
+static int pthread_mutex_unlock(int* m){(void)m;return 0;}
 static int bx_checkpoint(const char* s){stage=s;return 1;}
 static void SetCurrentFont(int n){(void)n;}
 static void SetFontAlign(int n){(void)n;}
@@ -124,9 +127,9 @@ static void DrawString(int x,int y,const char* s){(void)x;(void)y;if(!strcmp(s,"
 static int SDL_SetRenderDrawColor(void* r,int a,int b,int c,int d){(void)r;(void)a;(void)b;(void)c;(void)d;return 0;}
 static int SDL_RenderClear(void* r){(void)r;return fail_clear?-1:0;}
 static void SDL_RenderPresent(void* r){(void)r;frames++;}
-static void orbisPadUpdate(void){}
+static int orbisPadUpdate(void){pad_calls++;return pad_fail && pad_calls==1?-1:0;}
 static int orbisPadGetButtonPressed(int b){assert(b==1);return frames>=2;}
-static void SDL_Delay(int n){assert(n==16);}
+static void SDL_Delay(int n){assert(n==100);}
 ''' + screen + r'''
 int main(void){
     assert(!bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_no_renderer"));
@@ -135,6 +138,9 @@ int main(void){
     fail_clear=0;
     assert(bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_closed"));
     assert(frames==2 && saw_address && saw_code);
+    frames=0;pad_calls=0;pad_fail=1;
+    assert(bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_closed"));
+    assert(frames==2 && pad_calls==2);
     return 0;
 }
 ''')
