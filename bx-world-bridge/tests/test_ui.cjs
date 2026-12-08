@@ -57,7 +57,7 @@ async function runUITests(fs,vm,platform,root) {
     // Browsers require the Window receiver; a receiver-insensitive mock hid the pairing defect.
     vm.runInContext("globalThis.fetch=function(...args){if(this!==globalThis)throw new TypeError('Can only call Window.fetch on instances of Window');return dispatchFetch(...args);};",context);
     vm.runInContext(core+'\nglobalThis.api=Bridge;\n'+transport+'\nglobalThis.Client=BXClient;\n'+ui,context);api=context.api;
-    return {node,requests,jobs,blobs,saved,api,uploads,ready:vm.runInContext('autoConnect',context),Client:context.Client,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
+    return {node,requests,jobs,blobs,saved,api,uploads,ready:vm.runInContext('autoConnect',context),Client:context.Client,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,slice:(start,end)=>new Blob([data.subarray(start,end)]),arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
   }
   async function connect(t){t.node('key').value=key;await t.click('connect');}
   let t=setup();await connect(t);check(!t.node('connected').hidden,'Pairing opens the dashboard with a Window receiver required by browser fetch');check(t.node('metrics').children.some(e=>e.textContent.includes('13.53')),'Firmware is informational and shown');

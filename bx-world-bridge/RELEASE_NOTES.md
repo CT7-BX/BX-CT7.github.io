@@ -1,5 +1,5 @@
-## BX World Bridge 4.0.1 Candidate
+## BX World Bridge 4.1.0 Candidate
 
-O seletor **Texturas e add-ons do mundo** permite manter os packs existentes ou remover os packs incorporados e suas referências de uma nova cópia. Vale para a verificação, o editor local e a fila de importação. Os arquivos do banco do mundo são copiados. Blocos, itens e criaturas personalizados podem ficar indisponíveis na cópia sem packs. Os originais e backups são preservados. Packs globais continuam sendo gerenciados pelo Minecraft.
+Aceita mapas de entrada de até 1,5 GiB com até 2 GiB expandidos. O modo de mapas grandes lê o índice por trechos e reaproveita os dados comprimidos. A preparação local mantém ou remove os packs incorporados. A instalação exige que a cópia final caiba em 944 MiB descompactados, incluindo metadados. Use o perfil Original para importar arquivos grandes.
 
-**Safe** continua disponível como sondagem de startup com ícone separado. **Legacy** incorpora o editor atualizado e mantém o envio integral, com Turbo desativado. A validação física continua pendente. Consulte `DIAGNOSTICS.md` no pacote de fontes para coletar os logs sem apagar saves.
+O receptor clássico verifica o ZIP ao extrair e mantém Turbo desativado. Os limites dos editores avançados são mantidos. A capacidade efetiva em PS4 físico depende do espaço livre e segue pendente de teste.

@@ -1,5 +1,5 @@
 {
-  "version": "4.0.1-candidate",
+  "version": "4.1.0-candidate",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
   "build": "pending CI",
   "ps4_execution": "pending physical test; 3.5.0 reported CE-34878-0",

@@ -240,6 +240,48 @@ async function runBridgeTests(api, fs, folder) {
     const reconstructed=await api.restoreDifferential(w,await delta.bytes.arrayBuffer());check((await api.inspectMap(await reconstructed.arrayBuffer())).name===(await api.inspectMap(w)).name,'Restore exact base');
     const d=await delta.bytes.arrayBuffer();await rejects(()=>api.restoreDifferential(perf,d),'Backup não corresponde');
   }
+  {
+    // Sparse virtual ZIP: a >1 GiB pack surrounded by actual ZIP headers.
+    const source=new Map(result.files);
+    for(const path of source.keys())if(path.startsWith('sce_sys/'))source.delete(path);
+    const pack='resource_packs/huge/texture.bin';
+    source.set(pack,new Uint8Array(1));
+    const zip=Buffer.from(api.zipStore(source)),end=zip.length-22,cd=zip.readUInt32LE(end+16);
+    const prefix=zip.subarray(0,cd),tail=zip.subarray(cd);
+    const hole=1152*1048576,packLength=hole+1;
+    let central=0;
+    while(central<tail.length-22){
+      const length=tail.readUInt16LE(central+28);
+      if(tail.subarray(central+46,central+46+length).toString()===pack){
+        const local=tail.readUInt32LE(central+42);
+        prefix.writeUInt32LE(packLength,local+18);prefix.writeUInt32LE(packLength,local+22);
+        tail.writeUInt32LE(packLength,central+20);tail.writeUInt32LE(packLength,central+24);
+        break;
+      }
+      central+=46+length;
+    }
+    tail.writeUInt32LE(cd+hole,tail.length-6);
+    const virtual={
+      size:zip.length+hole,
+      slice(start,stop){
+        if(stop<=cd)return new Blob([prefix.subarray(start,stop)]);
+        if(start>=cd+hole)return new Blob([tail.subarray(start-cd-hole,stop-cd-hole)]);
+        if(stop-start>8*1048576)return {size:stop-start,arrayBuffer(){throw Error('Large payload read');}};
+        const data=Buffer.alloc(stop-start);
+        if(start<cd)prefix.copy(data,0,start,cd);
+        if(stop>cd+hole)tail.copy(data,cd+hole-start,0,stop-cd-hole);
+        return new Blob([data]);
+      }
+    };
+    const index=await api.openMapFile(virtual);
+    check(index.entries.get(pack).size===packLength,'Index accepts over 1 GiB without reading the payload');
+    await rejects(()=>api.prepareLargeMap(index,{},s),'944 MiB');
+    const converted=await api.prepareLargeMap(index,{removePacks:true},s);
+    const copy=api.openZip(await converted.bytes.arrayBuffer());
+    check(!copy.entries.has(pack)&&copy.entries.has('db/CURRENT'),'Oversized input fits after removing its embedded pack');
+    check(Buffer.from(await copy.entries.get('level.dat').read()).equals(Buffer.from(source.get('level.dat'))),'Large map path preserves level.dat bytes');
+    await rejects(()=>api.openMapFile({...virtual,size:api.limits.largeInput+1}),'1536 MiB');
+  }
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }

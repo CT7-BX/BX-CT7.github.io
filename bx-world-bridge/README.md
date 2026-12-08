@@ -1,4 +1,4 @@
-# BX World Bridge 4.0.1 Candidate
+# BX World Bridge 4.1.0 Candidate
 
 O pré-lançamento inclui duas variantes para teste físico. **Safe** faz uma sondagem mínima de startup com ícone próprio. **Legacy** mantém o receptor clássico e o editor atualizado. Veja a [comparação, os checkpoints e a sequência de teste](DIAGNOSTICS.md).
 
@@ -54,7 +54,7 @@ Use Testar leitura do modelo antes de enviar um mapa. A busca no save montado en
 
 ## Limites e estado real
 
-256 MiB por mapa/backup compactado, 512 MiB expandidos e 12.000 entradas por ZIP. O processamento no navegador ainda usa memória proporcional ao mapa; o envio usa Blob e o receptor grava em blocos. Limites experimentais, dependentes de memória, espaço disponível e restrições do save no PS4. Não aceita ZIP64, senha, links simbólicos, arquivos divididos ou compressão diferente de Store/Deflate. Caminhos extraídos no console são limitados a 180 bytes e profundidade de 32 diretórios.
+Até 1,5 GiB na entrada e 2 GiB descompactados no fluxo de mapas grandes, com até 12.000 entradas. Esse fluxo lê o ZIP por trechos e prepara uma cópia mantendo ou removendo packs. As funções avançadas do editor mantêm os limites de 256 MiB de entrada e 512 MiB expandidos. Para instalar, a cópia final precisa ter até 944 MiB descompactados, incluindo metadados. A reserva do save cabe no máximo de 32.768 blocos de 32 KiB do SDK. O receptor aceita até 948 MiB de ZIP para acomodar cabeçalhos. O processamento no navegador ainda usa memória proporcional ao mapa; o envio usa Blob e o receptor grava em blocos. Limites experimentais, dependentes de memória, espaço disponível e restrições do save no PS4. Não aceita ZIP64, senha, links simbólicos, arquivos divididos ou compressão diferente de Store/Deflate. Caminhos extraídos no console são limitados a 180 bytes e profundidade de 32 diretórios.
 
 Não faz downgrade, conversão Java/Legacy Console, download de packs externos ou remoção de proteção de Marketplace. A integridade dos arquivos não prova que todos os chunks, entidades, inventários e recursos experimentais serão interpretados pelo jogo.
 
@@ -74,7 +74,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote Legacy tem identificação BXWB00001 e versão 04.01. Para o pacote Safe, limpe o build Legacy com `make clean` e execute `prepare.py APOLLO_CHECKOUT --safe` antes de compilar. O Safe usa BXWB00002. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote Legacy tem identificação BXWB00001 e versão 04.10. Para o pacote Safe, limpe o build Legacy com `make clean` e execute `prepare.py APOLLO_CHECKOUT --safe` antes de compilar. O Safe usa BXWB00002. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 

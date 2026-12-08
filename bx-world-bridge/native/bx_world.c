@@ -32,11 +32,13 @@
 #define BX_TITLE "CUSA00265"
 #define BX_PORT 8087
 #define BX_ROOT "/data/bx-world/"
-#define BX_MAX_INPUT (256ULL*1024*1024)
-#define BX_MAX_BYTES (512ULL*1024*1024)
+#define BX_MAX_INPUT (944ULL*1024*1024)
+#define BX_MAX_BYTES BX_MAX_INPUT
 #define BX_MAX_ZIP (BX_MAX_BYTES+4*1024*1024)
 #define BX_MAX_FILES 12000
 #define BX_MAX_TEMPLATE (32ULL*1024*1024)
+#define BX_MAX_BACKUP_ZIP (256ULL*1024*1024)
+#define BX_MAX_BACKUP_BYTES (512ULL*1024*1024)
 #define BX_MAX_PAIRS 8
 static pthread_mutex_t bx_pair_lock=PTHREAD_MUTEX_INITIALIZER;
 static char bx_pair_dir[256];
@@ -352,13 +354,13 @@ static int create_backup(save_entry_t* model,const char* id)
     if(regular_file(path))return 1;
     if(!orbis_SaveMount(model,ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY,mount))return 0;
     snprintf(base,sizeof(base),APOLLO_SANDBOX_PATH,mount);
-    uint64_t total=0;unsigned count=0;int ok=tree_size(base,0,&total,&count);
+    uint64_t total=0;unsigned count=0;int ok=tree_size(base,0,&total,&count)&&total<=BX_MAX_BACKUP_BYTES;
     zip_t* z=ok?zip_open(pending,ZIP_CREATE|ZIP_TRUNCATE,NULL):NULL;
     if(!z)ok=0;
     if(ok)ok=add_tree(z,base,"",0,ZIP_CM_DEFLATE);
     if(z){if(ok){if(zip_close(z)){zip_discard(z);ok=0;}}else zip_discard(z);}
     if(!orbis_SaveUmount(mount))ok=0;
-    struct stat st;if(ok&&(bx_file_stat(pending,&st)||(uint64_t)st.st_size>BX_MAX_INPUT))ok=0;
+    struct stat st;if(ok&&(bx_file_stat(pending,&st)||(uint64_t)st.st_size>BX_MAX_BACKUP_ZIP))ok=0;
     if(ok)ok=rename(pending,path)==0;
     if(!ok)unlink(pending);
     return ok;
@@ -407,6 +409,7 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,cons
     if(target_len<0||(size_t)target_len>=sizeof(target)||!install_paths_fit(stage,(size_t)target_len+strlen(layout->root),0))return 0;
     save_entry_t save={0};save.title_id=BX_TITLE;save.dir_name=id;
     save.blocks=(uint32_t)((total+32*1024*1024+BX_MAX_FILES*4096ULL+32767)/32768);
+    if(save.blocks>ORBIS_SAVE_DATA_BLOCKS_MAX)return 0;
     save.flags=SAVE_FLAG_PS4|SAVE_FLAG_HDD;save.type=FILE_TYPE_PS4;
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",stage);
     if(!patch_metadata(path,id,save.blocks)||!bx_state_update(BX_CREATING,0,total,NULL,id))return 0;

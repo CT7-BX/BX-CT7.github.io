@@ -274,8 +274,8 @@ jobs:
     - name: Build and verify the legacy candidate
       run: |
         make -j2
-        cp IV0000-BXWB00001_00-BXWORLDBRIDGE001.pkg BX-World-Bridge-4.0.1-candidate-legacy.pkg
-        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-4.0.1-candidate-legacy.pkg
+        cp IV0000-BXWB00001_00-BXWORLDBRIDGE001.pkg BX-World-Bridge-4.1.0-candidate-legacy.pkg
+        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-4.1.0-candidate-legacy.pkg
         readelf -h build/x64/Debug/source.elf | grep 'Advanced Micro Devices X86-64'
         nm --defined-only build/x64/Debug/source.elf > /tmp/bx-legacy-symbols.txt
         if grep -E ' bx_transfer_' /tmp/bx-legacy-symbols.txt; then exit 1; fi
@@ -296,31 +296,31 @@ jobs:
       run: |
         cp -a bx-source/bx-world-bridge BX-Bridge-preferred-source
         rm -rf BX-Bridge-preferred-source/tests/test-data
-        tar --exclude=.git --exclude=OpenOrbis --exclude=llvm --exclude=bx-source --exclude=build --exclude='*.pkg' --exclude='*.a' --exclude='*.o' --exclude='*.oelf' --exclude='*.elf' --exclude='*.bin' -czf /tmp/BX-World-Bridge-4.0.1-candidate-sources.tar.gz .
-        cp /tmp/BX-World-Bridge-4.0.1-candidate-sources.tar.gz .
+        tar --exclude=.git --exclude=OpenOrbis --exclude=llvm --exclude=bx-source --exclude=build --exclude='*.pkg' --exclude='*.a' --exclude='*.o' --exclude='*.oelf' --exclude='*.elf' --exclude='*.bin' -czf /tmp/BX-World-Bridge-4.1.0-candidate-sources.tar.gz .
+        cp /tmp/BX-World-Bridge-4.1.0-candidate-sources.tar.gz .
 
     - name: Build and verify the minimal safe candidate
       run: |
         make clean
         python3 bx-source/bx-world-bridge/scripts/prepare.py . --safe
         make -j2
-        cp IV0000-BXWB00002_00-BXWORLDBRIDGE002.pkg BX-World-Bridge-4.0.1-candidate-safe.pkg
-        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-4.0.1-candidate-safe.pkg
+        cp IV0000-BXWB00002_00-BXWORLDBRIDGE002.pkg BX-World-Bridge-4.1.0-candidate-safe.pkg
+        "$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core" pkg_validate BX-World-Bridge-4.1.0-candidate-safe.pkg
         readelf -h build/x64/Debug/source.elf | grep 'Advanced Micro Devices X86-64'
         nm build/x64/Debug/source.elf > /tmp/bx-safe-symbols.txt
         if grep -E ' (SDL_|sceSaveData|web_server_|bx_world_open)' /tmp/bx-safe-symbols.txt; then exit 1; fi
         printf 'safe eboot SHA-256 ' >> BUILD-INPUTS.txt
         sha256sum eboot.bin >> BUILD-INPUTS.txt
-        sha256sum BX-World-Bridge-4.0.1-candidate-*.pkg BX-World-Bridge-4.0.1-candidate-sources.tar.gz \
+        sha256sum BX-World-Bridge-4.1.0-candidate-*.pkg BX-World-Bridge-4.1.0-candidate-sources.tar.gz \
           BX-World-Bridge-editor.html BUILD-INPUTS.txt > SHA256SUMS.txt
 
     - name: Upload verified candidate artifacts
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: BX-World-Bridge-4.0.1-candidate
+        name: BX-World-Bridge-4.1.0-candidate
         path: |
-          BX-World-Bridge-4.0.1-candidate-*.pkg
-          BX-World-Bridge-4.0.1-candidate-sources.tar.gz
+          BX-World-Bridge-4.1.0-candidate-*.pkg
+          BX-World-Bridge-4.1.0-candidate-sources.tar.gz
           BX-World-Bridge-editor.html
           BUILD-INPUTS.txt
           SHA256SUMS.txt
@@ -334,14 +334,14 @@ jobs:
       run: |
         set -euo pipefail
         sha256sum -c SHA256SUMS.txt
-        tag=bx-world-bridge-v4.0.1-candidate
+        tag=bx-world-bridge-v4.1.0-candidate
         if gh release view "$tag" >/dev/null 2>&1; then
           echo 'Candidate release already exists. Leaving it unchanged.'
           exit 0
         fi
         gh release create "$tag" --target "$GITHUB_SHA" \
-          --title 'BX World Bridge 4.0.1 Candidate' \
+          --title 'BX World Bridge 4.1.0 Candidate' \
           --prerelease --latest=false \
           --notes-file bx-source/bx-world-bridge/RELEASE_NOTES.md \
-          BX-World-Bridge-4.0.1-candidate-*.pkg \
-          BX-World-Bridge-4.0.1-candidate-sources.tar.gz BX-World-Bridge-editor.html BUILD-INPUTS.txt SHA256SUMS.txt
+          BX-World-Bridge-4.1.0-candidate-*.pkg \
+          BX-World-Bridge-4.1.0-candidate-sources.tar.gz BX-World-Bridge-editor.html BUILD-INPUTS.txt SHA256SUMS.txt

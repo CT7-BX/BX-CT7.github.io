@@ -6,7 +6,7 @@ let client=null,busy=false,queueRunning=false,stopQueue=false,runComplete=false,
 let isolationFile=null,isolationItems=[],isolationURL='',downloadURLs=new Map(),pauseRequested=false,uploadActive=false;
 let addonLibrary=[],levelScan=null,levelSource=null,savedTemplates=[],structureSource=null;
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'4.0.1-candidate',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'4.1.0-candidate',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -60,6 +60,9 @@ function pairControls(){
   $('rename-pair').disabled=busy||!savedPair;
 }
 function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
+function largeMap(file,index){
+  return file.size>Bridge.limits.input||index.total>Bridge.limits.expanded-32*1048576;
+}
 const removeWorldPacks=()=>$('world-packs').value==='remove';
 function controls(value=busy){
   busy=value;for(const id of ['key','connect','model','world','world-packs','backups','performance-profile','edit-name','edit-difficulty','edit-mode','edit-x','edit-y','edit-z','recover-meta','transfer-mode','copy-profile','texture-input','texture-factor','world-search','auto-backup',...ruleKeys.map(k=>'rule-'+k)])$(id).disabled=busy;
@@ -292,6 +295,18 @@ $('prepare-copy').addEventListener('click',async()=>{
   if(busy||$('world').files.length!==1)return;controls(true);$('download-copy').hidden=true;
   try{
     const file=$('world').files[0],addons=[],removePacks=removeWorldPacks();let total=0;
+    const index=await Bridge.openMapFile(file);
+    if(largeMap(file,index)){
+      const fields=['edit-name','edit-difficulty','edit-mode','edit-x','edit-y','edit-z',...ruleKeys.map(k=>'rule-'+k)];
+      const packEdits=!removePacks&&(addonLibrary.length||$('addon-files').files.length||$('upgrade-pack').files[0]||$('repair-case').checked);
+      if(fields.some(id=>$(id).value)||packEdits||$('recover-meta').checked||!['','original'].includes($('copy-profile').value))
+        throw Error('Para mapas grandes, limpe os campos de edição e use o perfil Original. A remoção de packs continua disponível.');
+      const result=await Bridge.prepareLargeMap(index,{removePacks});
+      fileLink('download-copy',result.bytes,removePacks?'BX-sem-packs.mcworld':'BX-copia.mcworld','application/zip');
+      status('Cópia pronta no modo para mapas grandes. '+result.warnings.join(' '));
+      return;
+    }
+
     for(const item of removePacks?[]:[...addonLibrary,...Array.from($('addon-files').files)]){total+=item.size;if(total>64*1048576||addons.length>=16)throw new Error('Selecione até 16 pacotes e 64 MiB.');addons.push(await item.arrayBuffer());}
     const edits={name:$('edit-name').value,difficulty:$('edit-difficulty').value,gameMode:$('edit-mode').value,spawnX:$('edit-x').value,spawnY:$('edit-y').value,spawnZ:$('edit-z').value,rules:Object.fromEntries(ruleKeys.map(k=>[k,$('rule-'+k).value]))};
     const upgrade=removePacks?null:$('upgrade-pack').files[0];if(upgrade&&upgrade.size>64*1048576)throw Error('Atualização acima de 64 MiB.');
@@ -339,17 +354,19 @@ function recordError(error){
   report.lastError={message:error.message,jobId:error.jobId||lastJob,record:error.record||null};
   status(error.message+(error.record?.saveId?'\nIdentificação do novo save: '+error.record.saveId:''),true);
 }
-async function importOne(input,name,fromBackup=false){
+async function importOne(input,name,fromBackup=false,mapIndex=null){
   const model=$('model').value;
   const removePacks=removeWorldPacks()&&!fromBackup;
   const isolateLegacySky=!!$('isolate-sky')?.checked&&!fromBackup&&!removePacks;
   const profile=fromBackup?'original':($('performance-profile').value||'original');
+  if(mapIndex&&(isolateLegacySky||profile!=='original'))throw Error('Para mapas grandes, use o perfil Original. Você ainda pode remover todos os packs.');
+  if(mapIndex&&report.console?.inputLimit!==Bridge.limits.savePayload)throw Error('Atualize o PKG Legacy para importar mapas grandes.');
   const chunkBytes=$('transfer-mode').value==='legacy'?0:(report.console?.chunkBytes||0);
   const turbo=$('transfer-mode').value==='turbo'&&!!chunkBytes;
   const compact=($('transfer-mode').value==='compact'||turbo)&&!!chunkBytes;
-  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile,!!chunkBytes,compact,removePacks);
-  const archiveCRC=chunkBytes?await Bridge.archiveFingerprint(packet.body):'';
-  const baseFingerprint=chunkBytes?['chunk-v2',archiveCRC,packet.body.size,model,isolateLegacySky?'sky-safe':'original',profile].join(':'):Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original')+':'+profile;
+  const packet=await client.prepare(input,model,fromBackup,isolateLegacySky,profile,!!chunkBytes,compact,removePacks,mapIndex);
+  const archiveCRC=chunkBytes||mapIndex?await Bridge.archiveFingerprint(packet.body):'';
+  const baseFingerprint=mapIndex?['large-v1',archiveCRC,packet.body.size,model].join(':'):chunkBytes?['chunk-v2',archiveCRC,packet.body.size,model,isolateLegacySky?'sky-safe':'original',profile].join(':'):Bridge.crc32(input instanceof Uint8Array?input:new Uint8Array(input)).toString(16)+':'+input.byteLength+':'+model+':'+(isolateLegacySky?'sky-safe':'original')+':'+profile;
   const fingerprint=removePacks?baseFingerprint+':without-packs':baseFingerprint;
   if(lastContext?.transport==='chunk'&&['pending','uncertain'].includes(lastContext.status)&&lastContext.fingerprint!==fingerprint)throw Error('Há um envio anterior sem confirmação. Selecione o mesmo mapa, modelo e perfil, ou descarte o envio temporário explicitamente.');
   const recovery=lastContext?.fingerprint===fingerprint&&['pending','uncertain'].includes(lastContext.status);
@@ -379,7 +396,7 @@ async function connectConsole(token,automatic=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(![report.version,'4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
+    if(![report.version,'4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
     report.console=info;
     if(!info.chunkBytes){$('transfer-mode').value='legacy';if(lastContext?.transport==='chunk'){try{localStorage.setItem('bx-previous-chunk-context',JSON.stringify(lastContext));}catch{}lastContext=null;}}
     $('transfer-mode').disabled=!info.chunkBytes;
@@ -433,13 +450,17 @@ $('test-map').addEventListener('click',async()=>{
   try{
     for(const file of Array.from($('world').files)){
       try{
-        if(file.size>Bridge.limits.input)throw new Error('Arquivo acima de 256 MiB.');
+        const index=await Bridge.openMapFile(file);
+        if(largeMap(file,index)){
+          checks.push({file:file.name,ok:true,large:true,...await Bridge.prepareLargeMap(index,{removePacks:removeWorldPacks(),verifyOnly:true})});
+          continue;
+        }
         const info=await Bridge.inspectMap(await file.arrayBuffer(),message=>status(message),{removePacks:removeWorldPacks()});
         checks.push({file:file.name,ok:true,...info});
         if($('world').files.length===1)setIsolation(file,[...info.performance.isolation.map(p=>({...p,action:'disable'})),...info.addons.packs.filter(p=>info.addons.activationCandidates.includes(p.id)).map(p=>({...p,action:'enable'}))]);
       }catch(e){bad++;checks.push({file:file.name,ok:false,error:e.message});}
     }
-    status(checks.map(x=>x.file+' — '+(x.ok?'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas · '+x.addons.packs.length+' pacotes · '+x.addons.candidates.length+' shaders de céu isoláveis · '+x.performance.heavyCandidates.length+' pacotes pesados isoláveis · '+(x.performance.databaseBytes/1048576).toFixed(1)+' MiB de banco · '+x.performance.tableChecks.passed+' índices LevelDB verificados · '+x.performance.tableChecks.suspect+' tabelas suspeitas ou não verificáveis · '+x.performance.particleFiles+' arquivos de partículas · '+x.performance.animationFiles+' arquivos de animação · '+x.addons.textureReferences.unresolvedCount+' referências não encontradas nos pacotes ativos (podem ser vanilla) · '+x.performance.texturePathConflicts+' caminhos de textura repetidos (inclui pacotes inativos) · '+(x.performance.activeRGBABytes/1048576).toFixed(1)+' MiB RGBA estimados · simulação '+(x.performance.simulationDistance??'desconhecida')+' chunks'+(x.warnings.length?' · '+x.warnings.join(' '):''):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
+    status(checks.map(x=>x.file+' — '+(x.ok?(x.large?'Estrutura básica válida · '+(x.expanded/1048576).toFixed(1)+' MiB descompactados · '+x.warnings.join(' '):'Estrutura válida · '+x.worldVersion+' · '+x.checked+' arquivos · '+x.tables+' tabelas · '+x.addons.packs.length+' pacotes · '+x.addons.candidates.length+' shaders de céu isoláveis · '+x.performance.heavyCandidates.length+' pacotes pesados isoláveis · '+(x.performance.databaseBytes/1048576).toFixed(1)+' MiB de banco · '+x.performance.tableChecks.passed+' índices LevelDB verificados · '+x.performance.tableChecks.suspect+' tabelas suspeitas ou não verificáveis · '+x.performance.particleFiles+' arquivos de partículas · '+x.performance.animationFiles+' arquivos de animação · '+x.addons.textureReferences.unresolvedCount+' referências não encontradas nos pacotes ativos (podem ser vanilla) · '+x.performance.texturePathConflicts+' caminhos de textura repetidos (inclui pacotes inativos) · '+(x.performance.activeRGBABytes/1048576).toFixed(1)+' MiB RGBA estimados · simulação '+(x.performance.simulationDistance??'desconhecida')+' chunks'+(x.warnings.length?' · '+x.warnings.join(' '):'')):x.error)).join('\n')+'\nNenhum mapa foi enviado ao PS4.',bad>0);
   }finally{controls(false);}
 });
 $('test-fs').addEventListener('click',async()=>{
@@ -475,9 +496,9 @@ $('install').addEventListener('click',async()=>{
       if(stopQueue)break;
       const item=document.createElement('li');item.textContent=file.name+' — preparando';$('queue').appendChild(item);
       try{
-        if(file.size>Bridge.limits.input)throw new Error('O mapa '+file.name+' excede '+Math.round(Bridge.limits.input/1048576)+' MiB.');
+        const index=await Bridge.openMapFile(file),large=largeMap(file,index);
         if($('auto-backup').checked&&done===0&&!(lastContext?.transport==='chunk'&&['pending','uncertain'].includes(lastContext.status))){status('Criando backup do modelo antes da importação…');await client.request('backup/'+encodeURIComponent($('model').value)+'/'+client.id(),{method:'POST',body:new Uint8Array(0),timeout:1200000});}
-        const {result,warnings}=await importOne(await file.arrayBuffer(),file.name);
+        const {result,warnings}=await importOne(large?null:await file.arrayBuffer(),file.name,false,large?index:null);
         done++;item.textContent=file.name+' — gravado: '+result.saveId+(warnings.length?' · '+warnings.join(' '):'');
       }catch(e){item.textContent=file.name+' — '+e.message;throw e;}
     }
