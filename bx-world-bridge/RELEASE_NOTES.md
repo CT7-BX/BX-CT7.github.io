@@ -1,3 +1,11 @@
+## BX World Bridge 5.0.0 Candidate — Native Performance Update
+
+Consolida as melhorias da branch next: editor de snapshots de mundos existentes, cópia editada em novo save, comparação de metadados e arquivos com mundos de referência, verificação CRC32 do LevelDB, perfil de simulação sem alterar packs, diagnóstico por chunk, reaproveitamento de compressão, tratamento de falhas nativas e nova identidade visual BX.
+
+A interface web recebe a central de navegação; a tela do PS4 é uma abertura estática leve com conexão local. O ícone do PKG é derivado da opção 4 aprovada e redimensionado ao tamanho do pacote. Sem animação pesada. O editor completo continua no navegador.
+
+Candidata experimental: ainda não prova a solução do CE-34878-0 ou ganhos de FPS no console. Edição direta sobre save original, resumable upload nativo, reparo completo do LevelDB e outras funções do roadmap permanecem pendentes. O mundo original é preservado. Teste no console com Minecraft fechado.
+
 ## BX World Bridge 4.1.4 Candidate — Import hardening
 
 Retains 4.1.3 startup and current import engine. PS4 HTTP threads use an explicit checked 512 KiB stack, validates POST size before a new receipt, guards null ZIP entry names, and records the last import step independently in `/data/bx-world/import.log`. Existing saves and receipts preserved. Exact crash cause and physical validation remain pending.

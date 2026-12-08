@@ -172,3 +172,7 @@ Persistent opt-in add-on library in IndexedDB; conservative independent resource
 ## Desenvolvimento: Live World Editor
 
 Na branch de desenvolvimento, o mundo instalado selecionado é lido por snapshot protegido (backup nativo existente), sem seleção manual de um arquivo. As ferramentas de regras, jogadores, inventário, análise e estruturas usam esse snapshot. A gravação explícita de uma cópia preparada usa um novo save; o original não é sobrescrito. Limites do backup e do navegador continuam aplicáveis. Edição in-place e teste físico permanecem pendentes. Nenhum PKG é produzido pela branch de desenvolvimento.
+
+## 5.0.0 Candidate — Native Performance Update
+
+Nova identidade visual, navegação central e tela de conexão estática leve. Reúne as alterações de desenvolvimento descritas em ROADMAP.md. Não significa que todos os 31 itens estejam implementados. Consulte VALIDATION.json e as notas de versão; teste físico pendente.

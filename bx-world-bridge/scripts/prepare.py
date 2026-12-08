@@ -1,6 +1,6 @@
 """Overlay the BX adapter onto an exact Apollo checkout before building."""
 from pathlib import Path
-import shutil,sys
+import shutil,sys,base64
 root=Path(__file__).resolve().parents[1]
 apollo=Path(sys.argv[1]).resolve()
 
@@ -34,8 +34,19 @@ if sys.argv[2:] == ['--safe']:
     sys.exit()
 if sys.argv[2:]:
     raise SystemExit('Usage: prepare.py APOLLO_CHECKOUT [--safe]')
+# Resize the approved BX artwork to the exact upstream package asset dimensions.
+from PIL import Image, ImageOps
+artwork=root/'assets/bx-icon.jpg'
+with Image.open(artwork) as source:
+    source=source.convert('RGB')
+    for name in ('icon0.png','icon0_4k.png'):
+        dest=apollo/'sce_sys'/name
+        with Image.open(dest) as old:
+            size=old.size
+        ImageOps.fit(source,size,method=Image.Resampling.LANCZOS).save(dest,format='PNG',optimize=True)
+logo=base64.b64encode(artwork.read_bytes()).decode('ascii')
 core=(root/'web/core.js').read_text()
-page=(root/'web/index.html').read_text().replace('/* CORE_PLACEHOLDER */',core).replace('/* CLIENT_PLACEHOLDER */',(root/'web/client.js').read_text()).replace('/* UI_PLACEHOLDER */',(root/'web/ui.js').read_text()).encode()
+page=(root/'web/index.html').read_text().replace('__BX_ICON_DATA__',logo).replace('/* CORE_PLACEHOLDER */',core).replace('/* CLIENT_PLACEHOLDER */',(root/'web/client.js').read_text()).replace('/* UI_PLACEHOLDER */',(root/'web/ui.js').read_text()).encode()
 (apollo/'BX-World-Bridge-editor.html').write_bytes(page)
 header='/* Generated web UI. SPDX-License-Identifier: GPL-3.0-or-later */\nstatic const unsigned char bx_world_page[] = {\n'
 header+='\n'.join(','.join(str(x) for x in page[p:p+32])+',' for p in range(0,len(page),32))
@@ -117,7 +128,7 @@ s=replace_once(s,'\tinitInternal();','\tif (!initInternal()) { bx_checkpoint("sy
 s=replace_once(s,'\tinitPad();','\tif (!initPad()) { bx_checkpoint("pad_init_error"); return -1; }')
 
 p.write_text(s)
-p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 04.14').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
+p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('VERSION     := 02.50','VERSION     := 05.00').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');p.write_text(s)
 # Preserve the upstream credits and license while separating this fork's data.
 for p in (apollo/'include').glob('*.h'):
     s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')

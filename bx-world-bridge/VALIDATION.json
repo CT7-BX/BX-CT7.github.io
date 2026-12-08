@@ -1,7 +1,7 @@
 {
-  "version": "4.1.4-candidate",
+  "version": "5.0.0-candidate",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
-  "build": "development branch; tests-only CI; no PKG",
+  "build": "5.0.0 candidate CI requested; physical validation pending",
   "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 4.1.4 pending",
   "implemented": [
     "bounded safe boot under separate title ID",
@@ -25,7 +25,13 @@
     "independent import checkpoints",
     "invalid length and null ZIP name guards",
     "installed world snapshot as browser editor source",
-    "explicit new-save write of prepared metadata or player copy"
+    "explicit new-save write of prepared metadata or player copy",
+    "native-reference archive comparison",
+    "LevelDB payload CRC check",
+    "simulation-only profile",
+    "entity hotspots",
+    "sorted ZIP names and compression reuse",
+    "BX visual identity, package icons and accessible web dashboard"
   ],
   "pending": [
     "native free storage query",
@@ -35,7 +41,10 @@
     "native incremental backups",
     "native resumable transfer and turbo deliberately excluded from recovery build",
     "transactional in-place edit of installed world",
-    "physical validation of the snapshot and import path"
+    "physical validation of the snapshot and import path",
+    "full implementation of remaining roadmap entries",
+    "physical FPS measurement and CE-34878-0 verification",
+    "full animated splash and controller-operated tool dashboard"
   ],
   "limits": {
     "inputMiB": 256,

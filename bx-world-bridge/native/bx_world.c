@@ -730,21 +730,29 @@ static int bx_connection_screen(const char* ip)
     for (;;) {
         int trace=frames<3;
         if(trace) bx_checkpoint("screen_clear");
-        if(SDL_SetRenderDrawColor(renderer,12,20,28,255)<0 ||
+        if(SDL_SetRenderDrawColor(renderer,5,15,17,255)<0 ||
            SDL_RenderClear(renderer)<0) {
             bx_checkpoint("screen_render_error");
             break;
         }
         if(trace) bx_checkpoint("screen_text");
-        SetFontSize(68,60);
-        DrawString(110,100,"BX World Bridge " BX_VERSION);
+        SetFontColor(0xA9F95BFFu,0);
+        SetFontSize(92,78);
+        DrawString(110,70,"BX WORLD BRIDGE");
+        SetFontColor(0x59E3E8FFu,0);
+        SetFontSize(40,34);
+        DrawString(112,175,"NATIVE PERFORMANCE  |  " BX_VERSION);
+        SetFontColor(APP_FONT_COLOR | 0xFF,0);
         SetFontSize(48,42);
-        DrawString(110,240,"Abra no celular conectado a mesma rede:");
-        DrawString(110,340,address);
-        DrawString(110,440,code);
-        DrawString(110,590,"Pareie somente dispositivos de confianca.");
-        DrawString(110,670,"Mantenha esta tela aberta durante a transferencia.");
-        DrawString(110,840,"Pressione CIRCULO para encerrar.");
+        DrawString(110,270,"Central de mundos  /  Conexao local");
+        DrawString(110,355,address);
+        DrawString(110,445,code);
+        SetFontSize(36,32);
+        DrawString(110,565,"Importar  |  Editar  |  Otimizar  |  Backups");
+        DrawString(110,635,"Abra o endereco no celular na mesma rede.");
+        DrawString(110,690,"Mantenha o BX aberto durante as operacoes.");
+        SetFontColor(0xE9C66AFFu,0);
+        DrawString(110,830,"CIRCULO: encerrar quando ocioso");
         if(trace) bx_checkpoint("screen_present");
         SDL_RenderPresent(renderer);
         if(trace) bx_checkpoint("screen_pad_read");
