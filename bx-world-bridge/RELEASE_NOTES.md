@@ -1,10 +1,5 @@
-## BX World Bridge 4.0.0 Candidate
+## BX World Bridge 4.0.1 Candidate
 
-Pré-lançamento para investigar o erro CE-34878-0. Os testes de compilação, formato e host não substituem a validação em PS4 físico.
+O seletor **Texturas e add-ons do mundo** permite manter os packs existentes ou remover os packs incorporados e suas referências de uma nova cópia. Vale para a verificação, o editor local e a fila de importação. Os arquivos do banco do mundo são copiados. Blocos, itens e criaturas personalizados podem ficar indisponíveis na cópia sem packs. Os originais e backups são preservados. Packs globais continuam sendo gerenciados pelo Minecraft.
 
-- **Safe** usa um ícone separado e retorna ao menu após um teste mínimo do executável, da memória e da escrita do log. O último checkpoint fica em `/data/bx-world/startup-safe.log`.
-- **Legacy** mantém o receptor de envio integral da recuperação 3.5.1 e o editor web atualizado. O último checkpoint fica em `/data/bx-world/startup-legacy.log`.
-- **Editor local** abre separadamente para preparar mapas, add-ons, inventário e backups. A conexão com o PS4 usa a página servida pela variante Legacy.
-- Envio por blocos e Turbo permanecem desativados. A abertura preserva backups e trabalhos interrompidos.
-
-Copie apenas o arquivo de checkpoint com seu gerenciador de arquivos e registre o código de erro antes de abrir outra vez. Preserve os saves e os dados existentes. Consulte o arquivo `DIAGNOSTICS.md` no pacote de fontes para a sequência completa de testes e a comparação dos builds.
+**Safe** continua disponível como sondagem de startup com ícone separado. **Legacy** incorpora o editor atualizado e mantém o envio integral, com Turbo desativado. A validação física continua pendente. Consulte `DIAGNOSTICS.md` no pacote de fontes para coletar os logs sem apagar saves.

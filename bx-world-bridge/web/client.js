@@ -30,11 +30,11 @@ class BXClient {
       return new Uint8Array(await response.arrayBuffer());
     } catch(e) {if(e.name==='AbortError')throw new Error('Tempo limite ao consultar o PS4. Confira a rede e o aplicativo aberto.');throw e;} finally {clearTimeout(timer);}
   }
-  async prepare(input,model,fromBackup=false,isolateLegacySky=false,performanceProfile='original',chunkMode=false,compact=false) {
+  async prepare(input,model,fromBackup=false,isolateLegacySky=false,performanceProfile='original',chunkMode=false,compact=false,removePacks=false) {
     this.progress({status:'preparing',message:'Lendo o modelo diretamente do PS4…'});
     const template=await this.request('template/'+encodeURIComponent(model),{timeout:180000});
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
-    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile,reuseCompression:compact&&chunkMode});
+    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile,removePacks,reuseCompression:compact&&chunkMode});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));
     const files=chunkMode?new Map([...result.files].filter(([path])=>!path.startsWith('sce_sys/'))):result.files;
     const body=Bridge.zipStore(files,true,compact&&chunkMode?result.reuse:null);return {result,body};

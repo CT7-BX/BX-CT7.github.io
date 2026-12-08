@@ -260,6 +260,24 @@ const Bridge = (() => {
     files.set('level.dat',copy);report.simulationChange={before,after:cap};
     warnings.push('Simulação reduzida de '+before+' para '+cap+' chunks na nova cópia. Pode alterar alcance de fazendas e entidades.');
   }
+  function selectWorldPacks(world,root,remove){
+    if(!remove)return {world,removedPackEntries:null};
+    const entries=new Map();
+    let removedPackEntries=0;
+    for(const [path,entry] of world.entries){
+      const relative=path.startsWith(root)?path.slice(root.length):'';
+      if(/^(?:resource_packs|behavior_packs|skin_packs)(?:\/|$)/i.test(relative)
+        || /^world_(?:resource|behavior)_pack(?:s|_history)\.json$/i.test(relative)){
+        if(!path.endsWith('/'))removedPackEntries++;
+        continue;
+      }
+      entries.set(path,entry);
+    }
+    return {world:{...world,entries},removedPackEntries};
+  }
+  function packRemovalNotice(removed){
+    return 'Cópia sem pacotes do mundo: '+removed+' arquivos de packs ou referências removidos. Blocos, itens e criaturas personalizados podem sumir ao abrir a cópia.';
+  }
   async function scanWorld(world,root,wm,onProgress,options={},keepFiles=false) {
     const files=new Map(),warnings=[];let tables=0,checked=0,expanded=0;const names=new Set();const stats={packs:new Map(),databaseBytes:0,databaseTables:0,tableChecks:{passed:0,suspect:0,examples:[]},particleFiles:0,animationFiles:0,texturePathConflicts:0};const texturePaths=new Set();
     onProgress('Verificando os dados do mundo…');
@@ -272,14 +290,16 @@ const Bridge = (() => {
   }
   async function inspectMap(input,onProgress=()=>{},options={}) {
     onProgress('Conferindo o ZIP do mapa…');
-    const world=openZip(input),root=worldRoot(world),wm=levelMeta(await world.entries.get(root+'level.dat').read());
+    const source=openZip(input),root=worldRoot(source),wm=levelMeta(await source.entries.get(root+'level.dat').read());
+    const {world,removedPackEntries}=selectWorldPacks(source,root,options.removePacks);
     const v=version(wm.meta);
     const {warnings,tables,checked,expanded,stats}=await scanWorld(world,root,wm,onProgress,options,false);
-    const addons=await auditPacks(world,root);return {name:String(wm.meta.LevelName||'Mundo sem nome'),worldVersion:v.join('.'),storageVersion:wm.storage,tables,checked,expanded,warnings:[...warnings,...addons.issues],root,addons,performance:performanceReport(stats,addons,wm)};
+    if(removedPackEntries!==null)warnings.push(packRemovalNotice(removedPackEntries));
+    const addons=await auditPacks(world,root);return {name:String(wm.meta.LevelName||'Mundo sem nome'),worldVersion:v.join('.'),storageVersion:wm.storage,tables,checked,expanded,warnings:[...warnings,...addons.issues],root,addons,removedPackEntries,performance:performanceReport(stats,addons,wm)};
   }
   async function inspect(worldBytes,saveBytes,onProgress=()=>{},options={}) {
-    onProgress('Conferindo os arquivos ZIP…');const world=openZip(worldBytes),save=openZip(saveBytes);
-    if(world.total+save.total>LIMIT)fail('A soma dos arquivos descompactados ultrapassa 512 MiB.');
+    onProgress('Conferindo os arquivos ZIP…');const source=openZip(worldBytes),save=openZip(saveBytes);
+    if(source.total+save.total>LIMIT)fail('A soma dos arquivos descompactados ultrapassa 512 MiB.');
     const sfoPaths=[...save.entries.keys()].filter(p=>!ignored(p)&&/(^|\/)sce_sys\/param\.sfo$/.test(p));if(sfoPaths.length!==1)fail('O modelo precisa conter um único save descriptografado, com sce_sys/param.sfo.');
     const prefix=sfoPaths[0].slice(0,-17),fields=parseSFO(await save.entries.get(sfoPaths[0]).read());
     if(fields.get('TITLE_ID')?.text!=='CUSA00265')fail('O modelo não é do CUSA00265. Selecione um mundo criado na sua instalação.');
@@ -287,11 +307,13 @@ const Bridge = (() => {
     if(!save.entries.get(prefix+'sce_sys/keystone')?.size)fail('O save modelo não contém sce_sys/keystone.');
     if(!save.entries.has(prefix+'level.dat'))fail('O modelo não contém level.dat. Atualize a lista e escolha outro mundo.');
     if([...save.entries.keys()].some(p=>!ignored(p)&&!p.endsWith('/')&&!p.startsWith(prefix)))fail('O modelo contém arquivos fora da pasta de um único mundo.');
-    const root=worldRoot(world);const wm=levelMeta(await world.entries.get(root+'level.dat').read()),sm=levelMeta(await save.entries.get(prefix+'level.dat').read()),wv=version(wm.meta),sv=version(sm.meta);
+    const root=worldRoot(source),{world,removedPackEntries}=selectWorldPacks(source,root,options.removePacks&&!options.fromConsoleBackup);
+    const wm=levelMeta(await world.entries.get(root+'level.dat').read()),sm=levelMeta(await save.entries.get(prefix+'level.dat').read()),wv=version(wm.meta),sv=version(sm.meta);
     if(compare(wv,sv)>0||wm.storage>sm.storage)fail('O mapa foi salvo numa versão mais recente que o modelo do PS4. Esta ferramenta não faz downgrade.');
     const min=wm.meta.MinimumCompatibleClientVersion||wm.meta.minimumCompatibleClientVersion;
     if(Array.isArray(min)&&min.length>=3&&compare(min,sv)>0)fail('O mapa exige uma versão de Minecraft superior à do modelo.');
     const {files,warnings,tables,stats}=await scanWorld(world,root,wm,onProgress,options,true);
+    if(removedPackEntries!==null)warnings.push(packRemovalNotice(removedPackEntries));
     const reuse=new Map();if(options.reuseCompression)for(const [rel,data] of files){const entry=world.entries.get(root+rel);if(entry?.method===8&&entry.size===data.length)reuse.set(rel,{entry,data});}
     const addons=await auditPacks(world,root);warnings.push(...addons.issues);
     const performance=performanceReport(stats,addons,wm),profile=options.fromConsoleBackup?'original':performanceProfile(options.performanceProfile);performance.profile=profile;
@@ -300,7 +322,7 @@ const Bridge = (() => {
     if(ids.size){const list=addons.refs.resource.filter(r=>!ids.has(String(r?.pack_id).toLowerCase()));files.set('world_resource_packs.json',enc.encode(JSON.stringify(list)));addons.disabled=addons.packs.filter(p=>ids.has(p.id)).map(p=>p.name);warnings.push('Pacotes de recursos isolados na nova cópia: '+addons.disabled.join(', '));}
     tuneSimulation(files,profile,performance,warnings);
     for(const [path,entry] of save.entries)if(path.startsWith(prefix+'sce_sys/')&&!path.endsWith('/')&&!ignored(path))files.set(path.slice(prefix.length),await entry.read());
-    return {files,reuse,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons,performance};
+    return {files,reuse,prefix,saveId,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons,removedPackEntries,performance};
   }
   // All transformations are on an independent map copy, not the live save.
   const packUUID=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x);
@@ -434,7 +456,9 @@ const Bridge = (() => {
     const q=norm(query).trim();return models.filter(m=>!q||norm(m.name).includes(q)||norm(m.saveId||m.id).includes(q));
   }
   async function prepareCopy(input,options={},onProgress=()=>{}){
-    const world=openZip(input),root=options.recoverMetadata?recoverableRoot(world):worldRoot(world),key=root+'level.dat',entry=world.entries.get(key);
+    const source=openZip(input),root=options.recoverMetadata?recoverableRoot(source):worldRoot(source),key=root+'level.dat';
+    if(options.removePacks&&(options.isolatePack||options.enablePack||options.reorderPack||options.upgradePack||options.repairTextureCase||options.optimizeTextures||options.addons?.length))fail('Para remover todos os packs, desative as alterações individuais de pacotes.');
+    const {world,removedPackEntries}=selectWorldPacks(source,root,options.removePacks),entry=world.entries.get(key);
     let wm,recovery=false;try{if(!entry)fail('level.dat ausente.');wm=levelMeta(await entry.read());version(wm.meta);}catch(e){
       if(!options.recoverMetadata)throw e;const old=world.entries.get(root+'level.dat_old');
       if(!old)fail('Não existe level.dat_old válido para tentar recuperação.');
@@ -443,6 +467,7 @@ const Bridge = (() => {
     }
     const v=version(wm.meta);
     const {files,warnings,stats}=await scanWorld(world,root,wm,onProgress,{},true);
+    if(removedPackEntries!==null)warnings.push(packRemovalNotice(removedPackEntries));
     if(recovery)warnings.push('Recuperação experimental: level.dat_old utilizado; pode restaurar configurações antigas. O banco não foi modificado.');
     const changes=editWorld(files,options.edits||{});
     const profile=performanceProfile(options.performanceProfile);
@@ -477,11 +502,11 @@ const Bridge = (() => {
     const textures=options.optimizeTextures?await optimizeItemTextures(files,options.resizeTexture,onProgress):null;
     const bytes=zipStore(files,true);
     if(bytes.size>FILE_LIMIT)fail('A cópia ultrapassa 256 MiB no formato atual; não poderá ser importada por esta versão.');
-    return {bytes,changes,recovery,isolated,activated,reordered,optimization,textures,upgrade,textureFixes,addons:addon.additions,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
+    return {bytes,changes,recovery,isolated,activated,reordered,optimization,textures,upgrade,textureFixes,addons:addon.additions,removedPackEntries,warnings:[...new Set([...warnings,...audit.issues])],name:String(levelMeta(files.get('level.dat')).meta.LevelName||'Mundo sem nome')};
   }
   function packageSave(result) {
     const files=new Map();const prefix=result.prefix||result.saveId+'/';for(const [rel,data] of result.files)files.set(prefix+rel,data);
-    const report={tool:'BX World Bridge',version:'3.5.1',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
+    const report={tool:'BX World Bridge',version:'4.0.1-candidate',status:'experimental — sem teste em console',titleId:'CUSA00265',targetPackageVersion:'03.43 (informada pelo usuário; não verificável pelo save)',worldName:result.name,worldVersion:result.worldVersion,templateVersion:result.ps4Version,saveId:result.saveId,outputPath:prefix,warnings:result.warnings,identity:'Mantida integralmente do modelo. Importar substituirá o mundo vazio usado como modelo.',database:'Arquivos copiados sem modificar o LevelDB; CRC32 e assinaturas de tabelas verificados. Não é uma validação completa de chunks.',encryption:'Saída descriptografada. Criptografia e reassinatura ficam a cargo do Apollo.',automation:'Preparação local; não acessa o PS4, PSN ou Realms.'};
     return {bytes:zipStore(files),report};
   }
   async function exportWorld(input) {

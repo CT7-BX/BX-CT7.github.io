@@ -4,12 +4,14 @@
  */
 async function runUITests(fs,vm,platform,root) {
   const [core,transport,ui]=await Promise.all(['core.js','client.js','ui.js'].map(n=>fs.readFile(root+'/web/'+n,'utf8')));
+  const header=await fs.readFile(root+'/native/bx_startup.h','utf8');
+  const consoleVersion=/#define BX_VERSION "([^"]+)"/.exec(header)[1];
   const bytes=async name=>new Uint8Array(await fs.readFile(root+'/tests/test-data/'+name));
   const world=await bytes('world.mcworld'),newer=await bytes('newer.mcworld'),donor=await bytes('template.zip'),backup=await bytes('console-backup.zip');
   const model='BedrockWorldabc123XYZ0@P1',key='0123456789abcdef0123456789abcdef';
   let checks=0;const check=(v,m)=>{if(!v)throw new Error(m);checks++;};
   function setup(mode='success',persistent=new Map(),paired=new Set()){
-    const nodes=new Map(),requests=[],jobs=new Map(),blobs=new Map(),saved=new Map();let sends=0,api,clicked;
+    const nodes=new Map(),requests=[],jobs=new Map(),blobs=new Map(),saved=new Map(),uploads=[];let sends=0,api,clicked;
     let stored=mode==='empty'?[]:[{id:'a'.repeat(32),created:1,bytes:backup.length}];
     function element(id='') {return {id,value:'',textContent:'',className:'',hidden:false,disabled:false,files:[],events:{},children:[],addEventListener(n,f){this.events[n]=f;},appendChild(x){this.children.push(x);},replaceChildren(...x){this.children=x;if(['model','backups'].includes(id))this.value=x[0]?.value||'';},click(){clicked=this;}};}
     const node=id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id);};
@@ -17,7 +19,7 @@ async function runUITests(fs,vm,platform,root) {
     const file=value=>({ok:true,headers:{get:()=> 'application/zip'},arrayBuffer:async()=>value.buffer.slice(value.byteOffset,value.byteOffset+value.length)});
     function XHR(){this.upload={};this.open=(method,path)=>{this.path=path;requests.push({method,path});};this.setRequestHeader=()=>{};this.send=async data=>{
       data=new Uint8Array(await data.arrayBuffer());
-      sends++;const id=this.path.split('/').pop();const zip=api.openZip(data);
+      sends++;const id=this.path.split('/').pop();const zip=api.openZip(data);uploads.push(zip);
       check(zip.entries.has('level.dat')&&zip.entries.has('db/CURRENT'),'Native upload must be a flat Bedrock world');
       check(![...zip.entries.keys()].some(p=>p.startsWith('PS4/')),'USB export folders must not be sent to native installer');
       const record=mode==='server-error'?{ok:true,found:true,jobId:id,status:'error',installed:false,error:'Native write failed',saveId:'BedrockWorldpartial@P1'}:{ok:true,found:true,jobId:id,status:'complete',installed:true,saveId:'BedrockWorldnew'+sends+'@P1',started:10,progress:100};
@@ -34,7 +36,7 @@ async function runUITests(fs,vm,platform,root) {
       if(route==='pair'&&token===key){const credential='b'.repeat(32);paired.add(credential);return json({ok:true,credential});}
       if(route==='forget'&&token!==key){paired.delete(token);return json({ok:true});}
       if(route==='revoke-all'&&token===key){paired.clear();return json({ok:true});}
-      if(route==='info')return json({ok:true,version:'3.5.1',firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
+      if(route==='info')return json({ok:true,version:mode==='recovery-console'?'3.5.1':consoleVersion,firmware:'13.53',titleId:'CUSA00265',pairingSession:token===key});
       if(route==='worlds')return json({ok:true,worlds:mode==='empty'?[]:[{id:model,name:'Meu modelo',saveId:model}]});
       if(route==='fscheck')return json({ok:true,passed:true,stage:'complete',errno:0});
       if(route==='history')return json({ok:true,jobs:[...jobs.values()]});
@@ -55,7 +57,7 @@ async function runUITests(fs,vm,platform,root) {
     // Browsers require the Window receiver; a receiver-insensitive mock hid the pairing defect.
     vm.runInContext("globalThis.fetch=function(...args){if(this!==globalThis)throw new TypeError('Can only call Window.fetch on instances of Window');return dispatchFetch(...args);};",context);
     vm.runInContext(core+'\nglobalThis.api=Bridge;\n'+transport+'\nglobalThis.Client=BXClient;\n'+ui,context);api=context.api;
-    return {node,requests,jobs,blobs,saved,api,ready:vm.runInContext('autoConnect',context),Client:context.Client,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
+    return {node,requests,jobs,blobs,saved,api,uploads,ready:vm.runInContext('autoConnect',context),Client:context.Client,click:async id=>node(id).events.click(),select:async(data=world)=>{node('world').files=[{name:'Mapa.mcworld',size:data.length,arrayBuffer:async()=>data.buffer.slice(data.byteOffset,data.byteOffset+data.length)}];await node('world').events.change();},get sends(){return sends;},get clicked(){return clicked;}};
   }
   async function connect(t){t.node('key').value=key;await t.click('connect');}
   let t=setup();await connect(t);check(!t.node('connected').hidden,'Pairing opens the dashboard with a Window receiver required by browser fetch');check(t.node('metrics').children.some(e=>e.textContent.includes('13.53')),'Firmware is informational and shown');
@@ -68,6 +70,20 @@ async function runUITests(fs,vm,platform,root) {
   await t.click('export');const exported=new Uint8Array(await t.blobs.get(t.node('download-mobile').href).arrayBuffer());const mobile=t.api.openZip(exported);
   check(mobile.entries.has('level.dat')&&!mobile.entries.has('sce_sys/param.sfo'),'Mobile export strips Sony metadata');
   await t.click('restore');check(t.sends===3&&t.node('status').textContent.includes('novo mundo'),'Backup restore uses another new-world import');
+  t=setup();await connect(t);await t.select();await t.click('install');
+  check(t.uploads[0].entries.has('world_behavior_packs.json'),'Keep is the default for the import queue');
+  t.node('world-packs').value='remove';await t.node('world-packs').events.change();
+  await t.click('prepare-copy');
+  const cleanCopy=t.api.openZip(await t.blobs.get(t.node('download-copy').href).arrayBuffer());
+  check(!cleanCopy.entries.has('world_behavior_packs.json')&&cleanCopy.entries.has('db/CURRENT'),'Editor download honors pack removal');
+  await t.click('test-map');check(t.node('status').textContent.includes('Cópia sem pacotes'),'Preflight describes the selected copy');
+  await t.click('install');
+  check(!t.uploads[1].entries.has('world_behavior_packs.json')&&t.jobs.size===2,'Changing pack policy opens a new queue and uploads the stripped copy');
+  await t.click('restore');
+  const originalBackup=t.api.openZip(backup);
+  check(t.uploads[2].entries.has('world_behavior_packs.json')===originalBackup.entries.has('world_behavior_packs.json'),'Backup restore ignores the queue pack choice');
+  t=setup('recovery-console');await connect(t);
+  check(!t.node('connected').hidden,'Recovery receiver 3.5.1 stays compatible with the new editor');
   t=setup('network-after-write');await connect(t);await t.select();await t.click('install');
   check(t.sends===1&&t.node('status').textContent.includes('1 de 1'),'Network loss after write recovers the durable receipt without another POST');
   t=setup('network-before-job');await connect(t);await t.select();await t.click('install');

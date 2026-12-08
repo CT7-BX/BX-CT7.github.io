@@ -1,4 +1,4 @@
-# BX World Bridge 4.0.0 Candidate
+# BX World Bridge 4.0.1 Candidate
 
 O pré-lançamento inclui duas variantes para teste físico. **Safe** faz uma sondagem mínima de startup com ícone próprio. **Legacy** mantém o receptor clássico e o editor atualizado. Veja a [comparação, os checkpoints e a sequência de teste](DIAGNOSTICS.md).
 
@@ -31,6 +31,12 @@ Aplicativo PS4 experimental com página hospedada no próprio console para trans
 6. Após a confirmação, feche o BX no PS4 e abra o Minecraft para testar os novos mundos.
 
 O pacote Minecraft 03.43 é o alvo informado pelo usuário. A ferramenta compara as versões Bedrock registradas nos mundos; não comprova o número de atualização do jogo só pelo save. O firmware mostrado é informativo e não promete compatibilidade com qualquer versão.
+
+## Comparar o mundo com e sem packs
+
+Em **Texturas e add-ons do mundo**, escolha **Manter packs existentes** ou **Remover todos os packs na cópia**. A opção vale para verificar mapas, preparar uma cópia .mcworld e importar na fila. Para um teste A/B, use o mesmo arquivo original e o perfil Original nas duas importações. Cada importação cria um save com nova identificação.
+
+A remoção exclui os diretórios de packs incorporados e as listas e históricos de packs de recursos e comportamento do mundo. Os arquivos LevelDB são copiados. Ao abrir a cópia, o Minecraft pode descartar blocos, itens ou criaturas que dependam dos add-ons. Packs globais ativos no jogo são configurados no próprio Minecraft. A restauração comum preserva os packs do backup.
 
 ## Backup e recuperação
 
@@ -68,7 +74,7 @@ O servidor é destinado à rede local. Não abre portas do roteador, não proces
 
 Requer Node 24, Python 3 e Clang com AddressSanitizer/UBSan. As fixtures são sintéticas e não devem ser importadas no PS4.
 
-A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote Legacy tem identificação BXWB00001 e versão 04.00. Para o pacote Safe, limpe o build Legacy com `make clean` e execute `prepare.py APOLLO_CHECKOUT --safe` antes de compilar. O Safe usa BXWB00002. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
+A base Apollo está fixada no commit 83e9912b31fa06ad59cbc24dd17ba31e06cb406d. scripts/prepare.py incorpora HTML/JS, integra o adaptador e adapta a API HTTP para POST. O pacote Legacy tem identificação BXWB00001 e versão 04.01. Para o pacote Safe, limpe o build Legacy com `make clean` e execute `prepare.py APOLLO_CHECKOUT --safe` antes de compilar. O Safe usa BXWB00002. A distribuição inclui hashes e fontes, inclusive os arquivos web na forma preferencial.
 
 ## Fontes e licença
 

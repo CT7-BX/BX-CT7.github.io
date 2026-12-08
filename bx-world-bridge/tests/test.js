@@ -63,6 +63,26 @@ async function runBridgeTests(api, fs, folder) {
   check(JSON.parse(new TextDecoder().decode(fixed.files.get('world_resource_packs.json'))).length===0,'Opt-in isolates active legacy shader');
   check(fixed.files.has('resource_packs/sky/manifest.json')&&fixed.addons.disabled.length===1,'Pack files retained');
   check(JSON.parse(new TextDecoder().decode(normal.files.get('world_resource_packs.json'))).length===1,'Default preserves active packs');
+  const mixed=new Map(f);
+  mixed.set('Behavior_Packs/script/scripts/main.js',enc.encode('embedded script fixture'));
+  mixed.set('world_behavior_packs.json',enc.encode('damaged reference list'));
+  mixed.set('world_resource_pack_history.json',enc.encode('fixture history'));
+  mixed.set('skin_packs/test/skins.json',enc.encode('fixture skins'));
+  const nestedMixed=api.zipStore(new Map([...mixed].map(([path,data])=>['world/'+path,data])));
+  const stripped=await api.inspect(nestedMixed,s,()=>{},{removePacks:true,reuseCompression:true});
+  const stripCopy=await api.prepareCopy(nestedMixed,{removePacks:true});
+  const cleanZip=api.openZip(await stripCopy.bytes.arrayBuffer());
+  const retained=[...mixed.keys()].filter(p=>p.startsWith('db/')||p==='level.dat');
+  for(const path of retained){
+    check(Buffer.from(stripped.files.get(path)).equals(Buffer.from(mixed.get(path))), 'Pack stripping preserves '+path+' in uploads');
+    check(Buffer.from(await cleanZip.entries.get(path).read()).equals(Buffer.from(mixed.get(path))), 'Pack stripping preserves '+path+' in offline copies');
+  }
+  check(stripped.removedPackEntries===8&&stripCopy.removedPackEntries===8,'All embedded pack entries and reference/history files are counted');
+  check(![...cleanZip.entries.keys(),...stripped.files.keys()].some(path=>/^(resource_packs|behavior_packs|skin_packs|world_(resource|behavior)_pack)/i.test(path)), 'No pack folders or references in sanitized output');
+  check(api.openZip(nestedMixed).entries.has('world/Behavior_Packs/script/scripts/main.js'),'Original retains embedded scripts');
+  await rejects(()=>api.inspect(nestedMixed,s),'está danificado');
+  await rejects(()=>api.prepareCopy(nestedMixed,{removePacks:true,repairTextureCase:true}),'alterações individuais');
+  check((await api.inspect(sky,s,()=>{},{removePacks:true,fromConsoleBackup:true})).files.has('resource_packs/sky/manifest.json'),'Console backup restore preserves packs even if removal is requested');
   f.set('world_behavior_packs.json',enc.encode(JSON.stringify([{pack_id:module,version:[1,0,0]}])));
   check((await api.inspectMap(api.zipStore(f))).addons.candidates.length===0,'Unknown active behavior dependency blocks isolation');
   f.delete('world_behavior_packs.json');
