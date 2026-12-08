@@ -249,17 +249,34 @@ static int receive_zip(web_request_t* req,const char* path)
     return ok;
 }
 
+/* Sort names once instead of comparing every pair of archive entries.
+ * The ZIP handle owns the strings until close. Allocation failures fail closed. */
+static int zip_name_cmp(const void* a,const void* b)
+{
+    return strcmp(*(const char* const*)a,*(const char* const*)b);
+}
+static int unique_zip_names(const char** names,size_t count)
+{
+    if(!names||!count)return 0;
+    for(size_t i=0;i<count;i++)if(!names[i]||!safe_rel(names[i]))return 0;
+    qsort(names,count,sizeof(*names),zip_name_cmp);
+    for(size_t i=1;i<count;i++)if(!strcmp(names[i-1],names[i]))return 0;
+    return 1;
+}
 /* Flat archive: level.dat, db/, packs and sce_sys/. No outer export folders. */
 static int extract_checked(const char* zip_path,const char* dest,uint64_t* expanded,int skip_sony)
 {zip_t* z=zip_open(zip_path,ZIP_RDONLY|ZIP_CHECKCONS,NULL);if(!z)return 0;zip_int64_t count=zip_get_num_entries(z,0);int ok=count>0&&count<=BX_MAX_FILES;uint64_t total=0;unsigned char buf[8192];
+ const char** names=ok?calloc((size_t)count,sizeof(*names)):NULL;
+ if(!names)ok=0;
+ if(ok){for(zip_uint64_t i=0;i<(zip_uint64_t)count;i++)names[i]=zip_get_name(z,i,0);ok=unique_zip_names(names,(size_t)count);}
+ free(names);
  for(zip_uint64_t i=0;ok&&i<(zip_uint64_t)count;i++){
   zip_stat_t st;zip_stat_init(&st);if(zip_stat_index(z,i,0,&st)||!st.name||!safe_rel(st.name)||st.encryption_method!=ZIP_EM_NONE||(st.comp_method!=ZIP_CM_STORE&&st.comp_method!=ZIP_CM_DEFLATE)||st.size>BX_MAX_BYTES){ok=0;break;}
   if(st.size>BX_MAX_BYTES-total){ok=0;break;}total+=st.size;if(total>BX_MAX_BYTES){ok=0;break;}zip_uint8_t os;zip_uint32_t attr;if(zip_file_get_external_attributes(z,i,0,&os,&attr)==0&&os==ZIP_OPSYS_UNIX&&((attr>>16)&0170000)==0120000){ok=0;break;}
-  for(zip_uint64_t j=0;j<i;j++){const char* previous=zip_get_name(z,j,0);if(!previous||!strcmp(st.name,previous)){ok=0;break;}}if(!ok)break;
   if(skip_sony&&(!strcmp(st.name,"sce_sys")||!strncmp(st.name,"sce_sys/",8)))continue;
   char path[512];if(snprintf(path,sizeof(path),"%s%s",dest,st.name)>=(int)sizeof(path)){ok=0;break;}size_t len=strlen(st.name);if(st.name[len-1]=='/'){if(mkdirs(path)<0)ok=0;continue;}
   if(mkdirs(path)<0){ok=0;break;}FILE* f=fopen(path,"wb");zip_file_t* in=zip_fopen_index(z,i,0);if(!f||!in){if(f)fclose(f);if(in)zip_fclose(in);ok=0;break;}zip_int64_t n;uint64_t got=0;while((n=zip_fread(in,buf,sizeof(buf)))>0){got+=n;if(got>st.size||!write_all(f,buf,n)){ok=0;break;}}if(n<0||got!=st.size||fflush(f)||fsync(fileno(f)))ok=0;if(zip_fclose(in))ok=0;if(fclose(f))ok=0;
- }zip_close(z);*expanded=total;return ok;}
+ }if(zip_close(z)){zip_discard(z);ok=0;}*expanded=total;return ok;}
 
 static uint16_t le16(const unsigned char* p){return p[0]|p[1]<<8;}
 static uint32_t le32(const unsigned char* p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
@@ -403,10 +420,11 @@ static int install_paths_fit(const char* src,size_t prefix,unsigned depth)
 static int install_new(const char* stage,uint64_t total,save_entry_t* model,const bx_layout* layout,char* id,size_t id_size)
 {
     char random[17],key[256],mount[ORBIS_SAVE_DATA_DIRNAME_DATA_MAXSIZE],target[256],path[512];
-    if(!random_hex(random,5))return 0;
-    snprintf(id,id_size,"BedrockWorld%s%s",random,strrchr(model->dir_name,'@'));
-    snprintf(key,sizeof(key),SAVES_PATH_HDD "%s/%s.bin",apollo_config.user_id,BX_TITLE,id);
-    if(access(key,F_OK)==0)return 0;
+    if(!stage||!model||!layout||!id||!save_name_valid(model->dir_name)||total>BX_MAX_BYTES||!random_hex(random,5))return 0;
+    int id_len=snprintf(id,id_size,"BedrockWorld%s%s",random,strrchr(model->dir_name,'@'));
+    if(id_len<0||(size_t)id_len>=id_size)return 0;
+    int key_len=snprintf(key,sizeof(key),SAVES_PATH_HDD "%s/%s.bin",apollo_config.user_id,BX_TITLE,id);
+    if(key_len<0||(size_t)key_len>=sizeof(key)||access(key,F_OK)==0||errno!=ENOENT)return 0;
     int target_len=snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,id);
     if(target_len<0||(size_t)target_len>=sizeof(target)||!install_paths_fit(stage,(size_t)target_len+strlen(layout->root),0))return 0;
     save_entry_t save={0};save.title_id=BX_TITLE;save.dir_name=id;
@@ -416,9 +434,9 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,cons
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",stage);
     if(!patch_metadata(path,id,save.blocks)||!bx_state_update(BX_CREATING,0,total,NULL,id))return 0;
     if(!orbis_SaveMount(&save,ORBIS_SAVE_DATA_MOUNT_MODE_RDWR|ORBIS_SAVE_DATA_MOUNT_MODE_CREATE2|ORBIS_SAVE_DATA_MOUNT_MODE_COPY_ICON,mount))return 0;
-    snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,mount);
-    char world_target[512],meta_source[512],meta_target[512];
-    int ok=layout_join(world_target,sizeof(world_target),target,layout->root)
+    target_len=snprintf(target,sizeof(target),APOLLO_SANDBOX_PATH,mount);
+    char world_target[512]={0},meta_source[512]={0},meta_target[512]={0};
+    int ok=target_len>=0&&(size_t)target_len<sizeof(target)&&layout_join(world_target,sizeof(world_target),target,layout->root)
         &&layout_join(meta_source,sizeof(meta_source),stage,"sce_sys/")
         &&layout_join(meta_target,sizeof(meta_target),target,"sce_sys/");
     if(ok)ok=bx_state_update(BX_COPYING,0,total,NULL,id)&&mkdirs(world_target)>=0
@@ -428,14 +446,20 @@ static int install_new(const char* stage,uint64_t total,save_entry_t* model,cons
     snprintf(path,sizeof(path),"%ssce_sys/param.sfo",target);
     sfo_patch_t patch={.user_id=apollo_config.user_id,.account_id=apollo_config.account_id,.psid=(uint8_t*)apollo_config.psid,.directory=id};
     if(ok)ok=patch_sfo(path,&patch)>=0;
-    char name[256]="Mundo BX";snprintf(path,sizeof(path),"%slevelname.txt",world_target);FILE* f=fopen(path,"rb");
-    if(f){size_t n=fread(name,1,sizeof(name)-1,f);name[n]=0;fclose(f);for(char* p=name;*p;p++)if((unsigned char)*p<32)*p=' ';}
+    char name[256]="Mundo BX";
+    if(ok){
+        ok=layout_join(path,sizeof(path),world_target,"levelname.txt");
+        if(ok){
+            FILE* f=fopen(path,"rb");
+            if(f){size_t n=fread(name,1,sizeof(name)-1,f);name[n]=0;if(ferror(f))ok=0;if(fclose(f))ok=0;for(char* p=name;*p;p++)if((unsigned char)*p<32)*p=' ';}
+        }
+    }
     if(ok)ok=orbis_UpdateSaveParams(&save,"Minecraft",name,"Importado pelo BX World Bridge",0);
     if(ok){char a[512],b[512];snprintf(a,sizeof(a),"%ssce_sys/icon0.png",target);snprintf(b,sizeof(b),SAVE_ICON_PATH_HDD "%s/%s_icon0.png",apollo_config.user_id,BX_TITLE,id);if(regular_file(a))ok=copy_checked(a,b);}
     int unmounted=orbis_SaveUmount(mount);
     /* Never delete a still-mounted save after an unmount failure. */
     if(!unmounted)return 0;
-    if(!ok)orbis_SaveDelete(&save);
+    if(!ok){bx_import_checkpoint("save_cleanup");orbis_SaveDelete(&save);}
     return ok;
 }
 static char* record_json(const bx_record* r)

@@ -159,6 +159,10 @@ async function runUITests(fs,vm,platform,root) {
   check(paused&&pausedPosts===0,'Pause preserves receipt context and does not send the next block');
   const net=await new t.Client(key,{fetch:async()=>({ok:true,headers:{get:()=> 'application/json'},json:async()=>({ok:true})})}).networkCheck();check(net.success===5&&net.samples.length===5,'Five network probes reported');
   const reduced=await t.Client.prototype.prepare.call({request:async()=>donor,progress:()=>{}},world,model,false,false,'original',true);
+  const legacy=await t.Client.prototype.prepare.call({request:async()=>donor,progress:()=>{}},world,model,false,false,'original',false);
+  const original=t.api.openZip(world),legacyZip=t.api.openZip(await legacy.body.arrayBuffer());
+  for(const [path,e] of original.entries){if(path.endsWith('/')||!legacyZip.entries.has(path))continue;const out=legacyZip.entries.get(path);check(out.crc===e.crc&&out.size===e.size,'Legacy compression reuse preserves '+path);}
+  check([...legacyZip.entries.values()].some(e=>e.method===8),'Legacy upload reuses verified deflate entries');
   const reducedZip=t.api.openZip(await reduced.body.arrayBuffer());check(reducedZip.entries.has('level.dat')&&!reducedZip.entries.has('sce_sys/param.sfo'),'Chunk archive omits redundant model metadata');
   return {checks,status:'passed',scope:'Queue, backup/restore, mobile export, recovery and diagnostic controller; no real PS4 execution'};
 }

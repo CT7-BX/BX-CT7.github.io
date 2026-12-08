@@ -38,10 +38,10 @@ class BXClient {
       const result=await Bridge.prepareLargeMap(mapIndex,{removePacks},template);
       return {result,body:result.bytes};
     }
-    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile,removePacks,reuseCompression:compact&&chunkMode});
+    const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile,removePacks,reuseCompression:compact||!chunkMode});
     if(!result.files.has('levelname.txt'))result.files.set('levelname.txt',new TextEncoder().encode(result.name));
     const files=chunkMode?new Map([...result.files].filter(([path])=>!path.startsWith('sce_sys/'))):result.files;
-    const body=Bridge.zipStore(files,true,compact&&chunkMode?result.reuse:null);return {result,body};
+    const body=Bridge.zipStore(files,true,(compact||!chunkMode)?result.reuse:null);return {result,body};
   }
   terminal(record){return ['complete','error','interrupted'].includes(record?.status);}
   checked(record) {

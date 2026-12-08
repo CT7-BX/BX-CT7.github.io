@@ -450,7 +450,7 @@ async function importOne(input,name,fromBackup=false,mapIndex=null){
   lastContext={id:job,fingerprint,status:'pending',transport:chunkBytes?'chunk':'legacy'};
   const saveContext=()=>{try{sessionStorage.setItem('bx-last-context',JSON.stringify(lastContext));if(chunkBytes){if(['pending','uncertain'].includes(lastContext.status))localStorage.setItem('bx-transfer-context',JSON.stringify(lastContext));else localStorage.removeItem('bx-transfer-context');}}catch{}};
   saveContext();
-  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,removedPackEntries:packet.result.removedPackEntries,performance:packet.result.performance,compatibility:packet.result.compatibility,archiveBytes:packet.body.size,compressionReuse:compact,status:'pending'});
+  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,removedPackEntries:packet.result.removedPackEntries,performance:packet.result.performance,compatibility:packet.result.compatibility,archiveBytes:packet.body.size,compressionReuse:compact||!chunkBytes,status:'pending'});
   try{
     pauseRequested=false;uploadActive=!!chunkBytes;controls(true);
     const result=await client.install(model,job,packet.body,{recoverOnly:recovery,chunkBytes,fingerprint:archiveCRC,turbo,maxChunkBytes:report.console?.maxChunkBytes,shouldPause:()=>pauseRequested});

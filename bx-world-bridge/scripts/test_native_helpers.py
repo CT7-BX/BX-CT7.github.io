@@ -164,3 +164,27 @@ with tempfile.TemporaryDirectory(prefix='bx-layout-') as td:
         elif i%8==1:(base/rel/('level.dat_old' if fallback else 'level.dat')).write_bytes(level[:-1]);check_layout()
         else:check_layout(rel+'/'+('level.dat_old' if fallback else 'level.dat'))
     print(f'{checks} native world layout tests passed (flat/nested/fallback/ambiguous/symlink/depth/invalid/random).')
+
+# Exercise the actual sorted ZIP-name validation with hostile/duplicate names.
+names_code=source[source.index('static int zip_name_cmp('):source.index('/* Flat archive:')]
+with tempfile.TemporaryDirectory(prefix='bx-zip-names-') as td:
+    tmp=Path(td)
+    code='#include <stdlib.h>\n#include <string.h>\n#include <assert.h>\n'+path_code+names_code+r'''
+int main(void) {
+    const char* good[]={"db/CURRENT","level.dat","db/000001.ldb"};
+    const char* duplicate[]={"db/CURRENT","level.dat","db/CURRENT"};
+    const char* invalid[]={"level.dat","../outside"};
+    const char* missing[]={"level.dat",NULL};
+    assert(unique_zip_names(good,3));
+    assert(!unique_zip_names(duplicate,3));
+    assert(!unique_zip_names(invalid,2));
+    assert(!unique_zip_names(missing,2));
+    assert(!unique_zip_names(NULL,0));
+    return 0;
+}
+'''
+    (tmp/'names.c').write_text(code)
+    binary=tmp/'names'
+    subprocess.run(['clang','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(tmp/'names.c'),'-o',str(binary)],check=True)
+    subprocess.run([str(binary)],check=True)
+print('Sorted native ZIP name validation passed.')

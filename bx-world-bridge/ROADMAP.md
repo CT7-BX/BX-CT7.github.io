@@ -44,3 +44,6 @@ Perfil isolado de simulação até 4 chunks sem alterar pacotes por padrão no P
 
 ### Native Compatibility Engine
 Comparação de campos conhecidos de level.dat e índices de arquivos entre original e cópia do PS4 ou referência fornecida pelo usuário; verificação CRC32 de db/ no fluxo padrão de importação, sem reescrever banco nem copiar configurações arbitrárias do modelo. Modo grande continua com verificação no receptor. A comparação requer amostras equivalentes; não replica o Realms, não certifica origem ou compatibilidade lógica e não mede FPS.
+
+### Estabilidade — consolidação
+Validação de nomes ZIP por ordenação O(n log n), sem busca quadrática; proteção contra caminhos truncados e leitura de caminho não inicializado na instalação; reaproveitamento da compressão original já validada também no envio integral. Testes de regressão de nomes ZIP e integridade de payload. Não altera os dados do mundo nem comprova correção do CE-34878-0 ou FPS.
