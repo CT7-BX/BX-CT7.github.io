@@ -41,3 +41,6 @@ Próximos marcos: reproduzir requisição HTTP e corrigir falha; transferências
 
 ### Performance — próxima etapa
 Perfil isolado de simulação até 4 chunks sem alterar pacotes por padrão no Performance Studio; permite comparação A/B. Diagnóstico de concentração de atores por chunk e dimensão, com coordenadas e tipos. A cópia otimizada pode ser selecionada para gravação em novo mundo. Nenhuma remoção automática de entidades/chunks; FPS não medido. Testes físicos pendentes.
+
+### Native Compatibility Engine
+Comparação de campos conhecidos de level.dat e índices de arquivos entre original e cópia do PS4 ou referência fornecida pelo usuário; verificação CRC32 de db/ no fluxo padrão de importação, sem reescrever banco nem copiar configurações arbitrárias do modelo. Modo grande continua com verificação no receptor. A comparação requer amostras equivalentes; não replica o Realms, não certifica origem ou compatibilidade lógica e não mede FPS.

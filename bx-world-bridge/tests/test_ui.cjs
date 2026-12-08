@@ -66,6 +66,8 @@ async function runUITests(fs,vm,platform,root) {
   check(t.node('status').textContent.includes('2 de 2'),'Queue reports both native confirmations');check(t.node('install').disabled,'Completed queue cannot be submitted by a repeated click');
   await t.click('report');const report=JSON.parse(await t.blobs.get(t.clicked.href).text());
   check(report.results.length===2&&report.console.firmware==='13.53','Diagnostic has results and console information');check(!JSON.stringify(report).includes(key),'Pairing credential must not appear in exported diagnostic');
+  t.node('world').files.splice(1);await t.click('compare-native');
+  check(t.node('native-comparison').textContent.includes('database')&&t.sends===2,'Native comparison reads backup without import');
   await t.click('backup');check(!t.node('download-backup').hidden&&t.node('download-backup').href.includes('/backupfile/'),'Backup yields a local download link');
   await t.click('export');const exported=new Uint8Array(await t.blobs.get(t.node('download-mobile').href).arrayBuffer());const mobile=t.api.openZip(exported);
   check(mobile.entries.has('level.dat')&&!mobile.entries.has('sce_sys/param.sfo'),'Mobile export strips Sony metadata');

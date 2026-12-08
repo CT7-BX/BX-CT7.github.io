@@ -33,6 +33,9 @@ function pairControls(){
   $('save-pair').disabled=busy||!client||!report.console?.pairingSession;
   $('revoke-pairs').disabled=busy||!client||!report.console?.pairingSession;
   $('test-model').disabled=busy||!client||!models.length;
+  $('compare-native').disabled=busy||!client||!$('model').value||worldFiles().length!==1;
+  $('compare-realm').disabled=busy||worldFiles().length!==1||!$('realm-reference').files.length;
+  $('realm-reference').disabled=busy;
   $('open-console-world').disabled=busy||!client||!$('model').value;
   $('close-console-world').disabled=busy||!consoleSnapshot;
   $('save-edited-console').disabled=busy||!client||!consoleSnapshot||editedCandidate?.snapshot!==consoleSnapshot;
@@ -447,7 +450,7 @@ async function importOne(input,name,fromBackup=false,mapIndex=null){
   lastContext={id:job,fingerprint,status:'pending',transport:chunkBytes?'chunk':'legacy'};
   const saveContext=()=>{try{sessionStorage.setItem('bx-last-context',JSON.stringify(lastContext));if(chunkBytes){if(['pending','uncertain'].includes(lastContext.status))localStorage.setItem('bx-transfer-context',JSON.stringify(lastContext));else localStorage.removeItem('bx-transfer-context');}}catch{}};
   saveContext();
-  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,removedPackEntries:packet.result.removedPackEntries,performance:packet.result.performance,archiveBytes:packet.body.size,compressionReuse:compact,status:'pending'});
+  report.results.push({file:name,jobId:job,worldName:packet.result.name,worldVersion:packet.result.worldVersion,templateVersion:packet.result.ps4Version,warnings:packet.result.warnings,addons:packet.result.addons,removedPackEntries:packet.result.removedPackEntries,performance:packet.result.performance,compatibility:packet.result.compatibility,archiveBytes:packet.body.size,compressionReuse:compact,status:'pending'});
   try{
     pauseRequested=false;uploadActive=!!chunkBytes;controls(true);
     const result=await client.install(model,job,packet.body,{recoverOnly:recovery,chunkBytes,fingerprint:archiveCRC,turbo,maxChunkBytes:report.console?.maxChunkBytes,shouldPause:()=>pauseRequested});
@@ -542,6 +545,36 @@ $('test-fs').addEventListener('click',async()=>{
     const info=await client.request('fscheck');
     report.fsCheck=info;
     status('Diagnóstico do armazenamento: '+(info.passed?'aprovado':'falhou')+' · '+info.stage+' · errno='+info.errno,!info.passed);
+  }catch(e){recordError(e);}finally{controls(false);}
+});
+$('realm-reference').addEventListener('change',()=>controls());
+$('compare-native').addEventListener('click',async()=>{
+  if(busy||!client||!$('model').value||worldFiles().length!==1)return;
+  controls(true);$('native-comparison').textContent='';
+  try{
+    const source=await Bridge.openMapFile(worldFiles()[0]);
+    status('Criando backup somente leitura do mundo de comparação no PS4…');
+    const b=await client.request('backup/'+encodeURIComponent($('model').value)+'/'+client.id(),{method:'POST',body:new Uint8Array(0),timeout:1200000});
+    if(!/^[a-f0-9]{32}$/.test(b.backupId||''))throw Error('Backup inválido.');
+    await lists();const stored=backups.find(x=>x.id===b.backupId);
+    if(!stored||!Number.isFinite(stored.bytes)||stored.bytes<=0||stored.bytes>Bridge.limits.input)throw Error('Backup acima do limite de leitura no navegador. A cópia ficou no PS4.');
+    const data=await client.request('backupfile/'+b.backupId,{timeout:180000});
+    if(!(data instanceof Uint8Array)||data.length!==stored.bytes)throw Error('Backup recebido incompleto.');
+    const reference=await Bridge.openMapFile(new Blob([data],{type:'application/zip'}));
+    const result=await Bridge.compareWorldArchives(source,reference,message=>status(message));
+    report.nativeComparison={reference:'PS4',...result};$('native-comparison').textContent=JSON.stringify(report.nativeComparison,null,2);
+    status('Comparação com o mundo do PS4 concluída. Nenhum save original alterado.');
+  }catch(e){recordError(e);}finally{controls(false);}
+});
+$('compare-realm').addEventListener('click',async()=>{
+  if(busy||worldFiles().length!==1||!$('realm-reference').files.length)return;
+  controls(true);$('native-comparison').textContent='';
+  try{
+    const source=await Bridge.openMapFile(worldFiles()[0]),reference=await Bridge.openMapFile($('realm-reference').files[0]);
+    const result=await Bridge.compareWorldArchives(source,reference,message=>status(message));
+    report.realmComparison={reference:'Arquivo indicado pelo usuário como referência Realms',...result};
+    $('native-comparison').textContent=JSON.stringify(report.realmComparison,null,2);
+    status('Comparação de referência concluída. A origem Realms não é certificada pelo arquivo.');
   }catch(e){recordError(e);}finally{controls(false);}
 });
 $('test-model').addEventListener('click',async()=>{

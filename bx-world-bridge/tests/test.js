@@ -7,6 +7,15 @@ async function runBridgeTests(api, fs, folder) {
   const rejects=async (fn,word)=>{try{await fn();}catch(e){check(e.message.includes(word),'Expected '+word+', got '+e.message);return;}throw new Error('Expected rejection: '+word);};
   const w=await read('world.mcworld'),s=await read('save.zip'),expect=JSON.parse(await fs.readFile(folder+'/expected.json','utf8'));
   const result=await api.inspect(w,s);
+  check(result.compatibility.database.verified&&result.compatibility.database.count>0,'Import confirms original DB checksums');
+  const altered=new Map(result.files);altered.set('db/CURRENT',new Uint8Array([0]));
+  await rejects(async()=>api.verifyPreparedDatabase(api.openZip(w),'',altered),'Banco alterado');
+  const same=await api.compareWorldArchives(api.openZip(w),api.openZip(w));
+  check(same.categories.database.same>0&&same.categories.database.changed===0&&same.metadata.fields.every(x=>!x.different),'Identical archive comparison');
+  const difference=new Map();for(const [k,e] of api.openZip(w).entries)if(!k.endsWith('/'))difference.set(k,await e.read());
+  difference.set('db/CURRENT',new TextEncoder().encode('MANIFEST-999999\\n'));
+  const diff=await api.compareWorldArchives(api.openZip(w),api.openZip(api.zipStore(difference)));
+  check(diff.categories.database.changed===1&&diff.examples.some(x=>x.path==='db/CURRENT'),'Comparison detects changed DB entry without rewriting');
   check(result.name==='Teste de transferência','UTF-8 world name');
   check(result.worldVersion==='1.21.80'&&result.ps4Version==='1.21.80','Versions read independently');
   check(result.prefix===expect.prefix&&result.saveId===expect.saveId,'Apollo path and save identity preserved');
