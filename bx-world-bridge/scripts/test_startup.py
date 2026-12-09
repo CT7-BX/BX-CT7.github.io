@@ -109,9 +109,9 @@ with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
 #define BX_VERSION "5.1.0-alpha1"
 #include "bx_state.h"
 #define BX_PORT 8087
-static int bx_state_snapshot(bx_record* r){r->phase=BX_COPYING;r->done=10;r->total=20;return 1;}
-static unsigned bx_percent(const bx_record* r){(void)r;return 72;}
-static const char* bx_phase_name(unsigned p){(void)p;return "copying";}
+int bx_state_snapshot(bx_record* r){r->phase=BX_COPYING;r->done=10;r->total=20;return 1;}
+unsigned bx_percent(const bx_record* r){(void)r;return 72;}
+const char* bx_phase_name(unsigned p){(void)p;return "copying";}
 #define font_adonais_regular 0
 #define FONT_ALIGN_LEFT 0
 #define APP_FONT_COLOR 0xFFFFFF00u
