@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('overrides/bx-hen-site/compatibility.js', 'utf8');
 
-function testPage(storage, ua, details) {
+function testPage(storage, ua, details, setup) {
   function element(tag) {
     return {tagName: tag, children: [], textContent: '', attributes: {}, style: {},
       appendChild(x) { x.parentNode = this; this.children.push(x); return x; },
@@ -24,6 +24,7 @@ function testPage(storage, ua, details) {
   };
   const window = {localStorage:storage,sessionStorage:storage,screen:{width:1920,height:1080},devicePixelRatio:1};
   const navigator = {userAgent:ua||'Browser test',language:'pt-BR',onLine:true};
+  if(setup)setup(window,navigator);
   vm.runInNewContext(source, {document,window,navigator,location:{protocol:'https:'},screen:window.screen,Date,Math,JSON}, {filename:'compatibility.js',timeout:1000});
   const section = find('bx-compat',main);
   section.children[1].children[1].children[0].onclick();
@@ -226,7 +227,7 @@ test('local module selection rejects unknown identifiers and verifies only regis
   const actions=page.section.children[1].children[1].children;
   const field=actions.find(x=>x.id==='bx-compat-module');
   const click=label=>actions.find(x=>x.textContent===label).onclick();
-  assert.equal(field.children.length,8);
+  assert.equal(field.children.length,16);
   field.value='unknown';click('Abrir módulo local');
   assert.match(page.status.textContent,/módulo local válido/);
   field.value='json';click('Abrir módulo local');
@@ -234,7 +235,50 @@ test('local module selection rejects unknown identifiers and verifies only regis
   field.value='references';click('Abrir módulo local');
   assert.match(page.report.value,/Referências e licenças/);
   click('Verificar módulos locais');
-  assert.match(page.status.textContent,/7 de 7 registros locais válidos/);
+  assert.match(page.status.textContent,/15 de 15 registros locais válidos/);
   assert.match(page.report.value,/não testa binários ou carregadores HEN/);
   assert.equal(page.report.attributes['aria-label'],'Verificação dos módulos locais');
+});
+
+test('eight extra local diagnostics are registered, bounded and exportable', () => {
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const events={};let requests=0;
+  const css=fs.readFileSync('overrides/bx-hen-site/compatibility.css','utf8');
+  const page=testPage(storage,'Mozilla (PlayStation 4/14.04)',true,(win,nav)=>{
+    win.addEventListener=(k,cb)=>{events[k]=cb;};
+    win.setTimeout=()=>1;win.clearTimeout=()=>{};
+    win.XMLHttpRequest=function(){this.open=(method,url)=>{assert.equal(method,'GET');assert.equal(url,'./compatibility.css');requests++;};
+      this.send=(body)=>{assert.equal(body,null);this.readyState=4;this.status=200;this.responseText=css;this.onreadystatechange();};};
+    nav.getGamepads=()=>[{buttons:[{pressed:true},{pressed:false}]}];
+  });
+  const actions=page.section.children[1].children[1].children;
+  const field=actions.find(x=>x.id==='bx-compat-module');
+  const open=id=>{field.value=id;actions.find(x=>x.textContent==='Abrir módulo local').onclick();return page.report.value;};
+  assert.match(open('performance'),/100 operações JSON: 100 concluídas/);
+  events.error({message:'private data'});events.unhandledrejection();
+  assert.match(open('errors'),/Eventos JavaScript: 1/);
+  assert.doesNotMatch(page.report.value,/private data/);
+  assert.match(open('network'),/HTTP 200/);
+  assert.match(open('integrity'),/impressão de referência coincide/);
+  assert.equal(requests,2);
+  assert.match(open('versions'),/Firmware informado: 14.04/);
+  assert.match(open('updates'),/nexHEN v1.00/);
+  assert.match(open('controls'),/Botões pressionados nesta amostra: 1/);
+  const report=JSON.parse(open('advanced'));
+  assert.equal(Object.keys(report.modules).length,7);
+  assert.equal(report.errors.javascript,1);
+  actions.find(x=>x.textContent==='Limpar resultados').onclick();
+  const cleared=JSON.parse(open('advanced'));
+  assert.equal(Object.keys(cleared.modules).length,0);
+  assert.equal(cleared.errors.javascript,0);
+});
+test('optional advanced APIs fail gracefully on older browsers',()=>{
+  const storage={getItem(){return null;},setItem(){},removeItem(){}};
+  const page=testPage(storage,'Browser test',true);
+  const actions=page.section.children[1].children[1].children;
+  const field=actions.find(x=>x.id==='bx-compat-module');
+  for(const id of ['network','integrity','controls']){
+    field.value=id;actions.find(x=>x.textContent==='Abrir módulo local').onclick();
+    assert.match(page.report.value,/API indisponível/);
+  }
 });

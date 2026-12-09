@@ -1,8 +1,8 @@
 /* BX-HEN Compatibility Center: non-invasive local diagnostics.
-   ES5 for older PS4 WebKit. Never accesses kernel, sends data, or executes payloads. */
+   ES5 for older PS4 WebKit. Local reports; optional read-only same-origin CSS check. Never accesses kernel or executes payloads. */
 (function () {
  'use strict';
- var last = null, history = [];
+ var last = null, history = [], advanced={}, viewSerial=0, errorCounts={javascript:0,rejection:0}, errorMonitor=false;
  function el(id) { return document.getElementById(id); }
  function add(p,t,c) { var x=document.createElement(t); if(c)x.className=c;p.appendChild(x);return x; }
  function set(x,t) { if(x)x.textContent=String(t); }
@@ -55,6 +55,7 @@
    set(el('bx-compat-status'),count+' de '+last.results.length+' resultados exibidos. O relatório completo permanece disponível.');
  }
  function run() {
+   viewSerial++;
    var ua=navigator.userAgent||'', ps4=ua.indexOf('PlayStation 4')!==-1, fw='Não informado';
    var m=ua.match(/PlayStation 4[\/ ]([0-9]{1,2}\.[0-9]{2})(?=$|[); \/])/);
    if(m)fw=m[1];
@@ -116,6 +117,7 @@
    return last;
  }
  function showLocalReport(lines,label,message) {
+   viewSerial++;
    var area=el('bx-compat-report');
    if(!area)return;
    area.value=lines.join('\n');area.style.display='block';
@@ -172,6 +174,7 @@
    return lines.join('\n');
  }
  function copy(format) {
+   viewSerial++;
    var data=last||run(),area=el('bx-compat-report');
    if(!area)return;
    var txt=format==='txt',copied=false;
@@ -187,9 +190,94 @@
    set(el('bx-compat-status'),copied?'Relatório copiado; também disponível no campo abaixo.':'Relatório disponível no campo abaixo para cópia manual.');
  }
  function reset(){
-   last=null;history=[];var filter=el('bx-compat-filter');if(filter)filter.value='';var r=el('bx-compat-results');if(r)while(r.firstChild)r.removeChild(r.firstChild);
+   viewSerial++;last=null;history=[];advanced={};errorCounts={javascript:0,rejection:0};var filter=el('bx-compat-filter');if(filter)filter.value='';var r=el('bx-compat-results');if(r)while(r.firstChild)r.removeChild(r.firstChild);
    var area=el('bx-compat-report');if(area){area.value='';area.style.display='none';}
    set(el('bx-compat-status'),'Resultados e histórico desta sessão limpos. Testes de armazenamento usam somente chave temporária.');
+ }
+ function showAdvanced(id,label,lines) {
+   advanced[id]={timestamp:new Date().toISOString(),lines:lines.slice()};
+   showLocalReport(['BX-HEN — '+label,''].concat(lines),label,'Resultado disponível no relatório local.');
+ }
+ function clock() {
+   try {if(window.performance&&typeof window.performance.now==='function')return window.performance.now();}catch(e){}
+   return new Date().getTime();
+ }
+ function elapsed(a,b) {return typeof a==='number'&&typeof b==='number'&&isFinite(a)&&isFinite(b)&&b>=a?String(Math.round((b-a)*100)/100)+' ms':'medição indisponível';}
+ function showPerformance() {
+   var a=clock(),b,i,ok=0,sample={text:'ação',value:42};
+   try {for(i=0;i<100;i++)if(JSON.parse(JSON.stringify(sample)).value===42)ok++;}catch(e){}
+   b=clock();
+   showAdvanced('performance','Desempenho do navegador',['100 operações JSON: '+ok+' concluídas','Tempo: '+elapsed(a,b),'Amostra pequena; não mede FPS, CPU ou temperatura do console.']);
+ }
+ function installErrorMonitor() {
+   if(typeof window.addEventListener!=='function'||errorMonitor)return;
+   try {
+     window.addEventListener('error',function(e){if(!e||!e.target||e.target===window||typeof e.message==='string')errorCounts.javascript=Math.min(999,errorCounts.javascript+1);},false);
+     window.addEventListener('unhandledrejection',function(){errorCounts.rejection=Math.min(999,errorCounts.rejection+1);},false);
+     errorMonitor=true;
+   }catch(e){}
+ }
+ function showErrors() {
+   showAdvanced('errors','Registros de erros',['Monitoramento: '+(errorMonitor?'eventos registrados nesta sessão':'API indisponível'),'Eventos JavaScript: '+errorCounts.javascript,'Rejeições não tratadas: '+errorCounts.rejection,'Contadores limitados a 999; não coleta mensagens, endereços, pilhas ou dados pessoais. Zero não comprova ausência de erros.']);
+ }
+ function fingerprint(s) {
+   s=String(s).replace(/\r\n/g,'\n');var h=0;
+   for(var i=0;i<s.length;i++)h=((h<<5)-h+s.charCodeAt(i))|0;
+   return (h>>>0).toString(16);
+ }
+ function checkCss(integrity) {
+   var id=integrity?'integrity':'network',label=integrity?'Integridade do painel':'Conectividade do site',xhr,timer=null,done=false,start=clock(),serial;
+   showLocalReport(['Verificando arquivo estático do próprio site...'],label,'Verificação iniciada.');
+   serial=viewSerial;
+   function finish(note,body,status) {
+     if(done)return;done=true;
+     if(timer!==null&&typeof window.clearTimeout==='function')window.clearTimeout(timer);
+     if(serial!==viewSerial)return;
+     var lines=['Resultado: '+note,'Tempo: '+elapsed(start,clock())];
+     if(integrity) {
+       var ok=el('bx-compat')&&el('bx-compat-results')&&el('bx-compat-report');
+       lines.push('Estrutura do painel: '+(ok?'presente':'incompleta'));
+       if(status===200&&typeof body==='string'&&body.length<=65536){
+         lines.push('compatibility.css: '+(fingerprint(body)==='bf4be509'?'impressão de referência coincide':'impressão diferente'));
+       }else lines.push('compatibility.css: verificação não concluída');
+       lines.push('Impressão não criptográfica de um CSS; não valida todos os arquivos nem a autenticidade.');
+     }else lines.push('Requisição GET ao CSS local; a resposta pode vir do cache. Não comprova acesso geral à internet.');
+     showAdvanced(id,label,lines);
+   }
+   if(typeof window.XMLHttpRequest!=='function'||typeof window.setTimeout!=='function'){finish('API indisponível');return;}
+   try {
+     xhr=new window.XMLHttpRequest();
+     xhr.open('GET','./compatibility.css',true);
+     xhr.onreadystatechange=function(){if(xhr.readyState===4){try{var status=xhr.status;finish(status===200?'HTTP 200':'HTTP '+status, status===200?xhr.responseText:null,status);}catch(e){finish('resposta indisponível');}}};
+     xhr.onerror=function(){finish('falha de comunicação');};
+     timer=window.setTimeout(function(){finish('tempo limite de 5 segundos');try{xhr.abort();}catch(e){}},5000);
+     xhr.send(null);
+   }catch(e){finish('requisição indisponível');}
+ }
+ function showVersions() {
+   var ua=navigator.userAgent||'',m=ua.match(/PlayStation 4[\/ ]([0-9]{1,2}\.[0-9]{2})(?=$|[); \/])/);
+   showAdvanced('versions','Histórico de versões e compatibilidade',['Firmware informado: '+(m?m[1]:'não informado'),'07/12/2026: reconhecimento informativo do 14.04 no diagnóstico BX-HEN.','08/12/2026: nexHEN v1.00 com 14.04 declarado pelo autor; sem validação neste projeto.','13.53: diagnóstico experimental.','Fonte: histórico do repositório BX-HEN e documentação de ItsJokerZz/nexHEN. Não comprova execução de HEN.']);
+ }
+ function showUpdates() {
+   showAdvanced('updates','Atualizações informativas',['Registro documental consultado em 09/12/2026.','nexHEN v1.00 — publicado em 08/12/2026; GPL-3.0 ou posterior.','Fonte: README e release v1.00 de ItsJokerZz/nexHEN.','Informação estática, sem consulta automática, download ou instalação.']);
+ }
+ function showControls() {
+   var getter=navigator.getGamepads||navigator.webkitGetGamepads, count=0,buttons=0,pressed=0,pads,i,j,state='API indisponível';
+   try {
+     if(typeof getter==='function'){
+       pads=getter.call(navigator)||[];state='API consultada';
+       for(i=0;i<Math.min(pads.length,4);i++)if(pads[i]){
+         count++;var list=pads[i].buttons||[];
+         for(j=0;j<Math.min(list.length,32);j++){buttons++;if(list[j]&&(list[j].pressed===true||typeof list[j]==='number'&&list[j]>0.5))pressed++;}
+       }
+     }
+   }catch(e){state='consulta bloqueada';}
+   showAdvanced('controls','Diagnóstico de controles',['Gamepad: '+state,'Controles detectados (máximo 4): '+count,'Botões consultados: '+buttons,'Botões pressionados nesta amostra: '+pressed,'Alguns navegadores só expõem controles após interação. Execute novamente após pressionar um botão. Não coleta identificadores.']);
+ }
+ function exportAdvanced() {
+   try {
+     showLocalReport([JSON.stringify({project:'BX-HEN',scope:'diagnóstico do navegador; nenhum dado enviado',reports:history,modules:advanced,errors:errorCounts},null,2)],'Relatório avançado JSON','Relatório avançado disponível para cópia manual.');
+   }catch(e){set(el('bx-compat-status'),'Não foi possível gerar o relatório avançado.');}
  }
  function localModules(){
    return [
@@ -199,7 +287,15 @@
      {id:'history',label:'Histórico local',action:showHistory},
      {id:'compare',label:'Comparar diagnósticos',action:compareHistory},
      {id:'session',label:'Histórico JSON',action:exportSession},
-     {id:'references',label:'Referências e licenças',action:showReferences}
+     {id:'references',label:'Referências e licenças',action:showReferences},
+     {id:'performance',label:'Desempenho do navegador',action:showPerformance},
+     {id:'errors',label:'Registros de erros',action:showErrors},
+     {id:'network',label:'Conectividade do site',action:function(){checkCss(false);}},
+     {id:'integrity',label:'Integridade do painel',action:function(){checkCss(true);}},
+     {id:'versions',label:'Histórico de versões e compatibilidade',action:showVersions},
+     {id:'updates',label:'Atualizações informativas',action:showUpdates},
+     {id:'advanced',label:'Relatório avançado JSON',action:exportAdvanced},
+     {id:'controls',label:'Diagnóstico de controles',action:showControls}
    ];
  }
  function selectLocalModule(id){
@@ -249,6 +345,7 @@
    var results=add(body,'div','bx-compat-results');results.id='bx-compat-results';results.setAttribute('role','region');results.setAttribute('aria-label','Resultados dos diagnósticos locais');
    var area=add(body,'textarea','bx-compat-report');area.id='bx-compat-report';area.readOnly=true;area.setAttribute('aria-label','Relatório JSON local');
    var before=el('diagnostics');if(before&&before.parentNode===main)main.insertBefore(sec,before);
+   installErrorMonitor();
    var nav=document.querySelector('.sidebar');
    if(nav){var a=add(nav,'a','side-link');a.href='#bx-compat';set(a,'◉ Compatibilidade');}
  }
