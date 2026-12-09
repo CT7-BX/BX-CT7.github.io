@@ -17,13 +17,13 @@
         var name = '', message = '';
         try { name = error && error.name ? String(error.name) : 'Error'; } catch (ignore) { name = 'Error'; }
         try { message = error && error.message ? String(error.message) : ''; } catch (ignore) { message = ''; }
-        message = message.replace(/[\\r\\n\\t]+/g, ' ').slice(0, 120);
+        message = message.replace(/[\r\n\t]+/g, ' ').slice(0, 120);
         return name + (message ? ': ' + message : '');
     }
     function describeCacheEvent(event) {
         var details = [], message = '', resource = '';
         try { message = event && event.message ? String(event.message) : ''; } catch (ignore) {}
-        message = message.replace(/[\\r\\n\\t]+/g, ' ').slice(0, 100);
+        message = message.replace(/[\r\n\t]+/g, ' ').slice(0, 100);
         if (message) details.push(message);
         try { if (event && typeof event.status === 'number' && event.status > 0) details.push('HTTP ' + event.status); } catch (ignore) {}
         try {
