@@ -513,6 +513,76 @@ const Bridge = (() => {
     if(template&&bytes.size>LARGE_ZIP)fail('O arquivo preparado excede o limite de envio do PS4.');
     return {bytes,name,expanded,removedPackEntries,warnings,compatibility,optimization,worldVersion:wv.join('.'),ps4Version:sv?.join('.')};
   }
+  // Original BX effects using documented Bedrock 1.10 particle components.
+  // No external pack source, texture assets, scripts or behavior overrides.
+  const fpsId='c7baaf30-30f3-4218-82d7-b76cdb154481',fpsModule='424ebc41-f4b3-431d-865c-d804d2856bf1';
+  const fpsProfiles={
+    quality:{smoke:36,life:1.0,camp:0},
+    balanced:{smoke:24,life:0.8,camp:100,campLife:4},
+    extreme:{smoke:12,life:0.55,camp:50,campLife:2.8}
+  };
+  function fpsPackFiles(profile){
+    if(!Object.hasOwn(fpsProfiles,profile))fail('Perfil FPS inválido.');
+    const p=fpsProfiles[profile],files=new Map(),write=(path,value)=>files.set(path,enc.encode(JSON.stringify(value)));
+    const packVersion=[1,0,1];
+    write('manifest.json',{format_version:2,header:{name:'BX FPS Boost - '+profile,description:'BX World Bridge: efeitos de fumaca simplificados; texturas originais preservadas.',uuid:fpsId,version:packVersion,min_engine_version:[1,21,0]},modules:[{type:'resources',uuid:fpsModule,version:packVersion}]});
+    function smoke(identifier,cap,life,camp){
+      const texture=camp?'textures/particle/campfire_smoke':'textures/particle/particles';
+      const billboard=camp?{size:[0.62,0.62],facing_camera_mode:'rotate_xyz',uv:{texture_width:1,texture_height:12,uv:[0,3],uv_size:[1,1]}}:{size:[0.095,0.095],facing_camera_mode:'rotate_xyz',uv:{texture_width:128,texture_height:128,uv:[48,0],uv_size:[8,8]}};
+      const components={
+        'minecraft:emitter_lifetime_expression':{},
+        'minecraft:emitter_rate_manual':{max_particles:cap},
+        'minecraft:emitter_shape_point':{direction:[0,1,0]},
+        'minecraft:particle_initial_speed':camp?0.65:0.8,
+        'minecraft:particle_lifetime_expression':{max_lifetime:life},
+        'minecraft:particle_motion_dynamic':{linear_acceleration:[0,0.25,0],linear_drag_coefficient:0.3},
+        'minecraft:particle_appearance_billboard':billboard,
+        'minecraft:particle_appearance_tinting':{color:camp?[1,1,1,0.85]:[0.55,0.55,0.55,0.85]},
+        'minecraft:particle_appearance_lighting':{}
+      };
+      return {format_version:'1.10.0',particle_effect:{description:{identifier,basic_render_parameters:{material:'particles_alpha',texture}},components}};
+    }
+    write('particles/basic_smoke.json',smoke('minecraft:basic_smoke_particle',p.smoke,p.life,false));
+    if(p.camp)write('particles/campfire_smoke.json',smoke('minecraft:campfire_smoke_particle',p.camp,p.campLife,true));
+    return {files,version:packVersion,profile};
+  }
+  function createFPSPack(profile){return zipStore(fpsPackFiles(profile).files,true);}
+  async function prepareFPSWorld(source,profile,onProgress=()=>{}){
+    const root=worldRoot(source),original=comparableEntries(source,root),wm=levelMeta(await original.get('level.dat').read());
+    if(compare(version(wm.meta),[1,21,0])<0)fail('BX FPS Boost requer mundo 1.21 ou posterior reconhecido.');
+    const audit=await auditPacks(source,root),pack=fpsPackFiles(profile);
+    if(audit.uncertain)fail('Packs ativos não verificáveis; instalação do BX FPS Boost recusada.');
+    if(audit.packs.some(p=>p.id===fpsId)||audit.active.some(p=>p.id===fpsId))fail('BX FPS Boost já está presente. Use a cópia original para trocar o perfil.');
+    const folder='resource_packs/bx-'+fpsId,ref='world_resource_packs.json';
+    if([...original.keys()].some(p=>p===folder||p.startsWith(folder+'/')))fail('Pasta BX já existe.');
+    // Avoid overriding a custom particle namespace or atlas; conservatively
+    // reject active resource packs with any particle definitions or textures.
+    for(const p of audit.packs.filter(p=>p.enabled&&p.kind==='resource')){
+      if([...original.keys()].some(path=>path.startsWith(p.folder+'/')&&/(?:^|\/)(?:particles|particle)(?:\/|$)/i.test(path)))fail('Conflito possível com partículas do pack '+p.name+'. Use uma cópia sem esse conflito.');
+    }
+    let expanded=0;const files=new Map(),packed=new Map();
+    for(const [path,e] of original){
+      if(enc.encode(path).length>180||path.split('/').length>32)fail('Caminho acima do limite PS4.');
+      expanded+=e.size;files.set(path,null);packed.set(path,e);
+    }
+    const current=original.get('db/CURRENT');if(!current||current.size>79)fail('CURRENT ausente ou inválido.');
+    const manifest=dec.decode(await current.read()).trim();
+    if(!/^MANIFEST-\d+$/.test(manifest)||!original.has('db/'+manifest))fail('Manifesto do banco ausente.');
+    const refs=enc.encode(JSON.stringify([...audit.refs.resource,{pack_id:fpsId,version:pack.version}]));
+    expanded+=refs.length-(original.get(ref)?.size||0);files.set(ref,refs);packed.delete(ref);
+    for(const [path,data] of pack.files){files.set(folder+'/'+path,data);expanded+=data.length;}
+    if(expanded>SAVE_PAYLOAD)fail('Cópia acima do limite de 944 MiB.');
+    const bytes=zipStore(files,true,null,packed);
+    if(bytes.size>LARGE_ZIP)fail('Cópia acima do limite de envio.');
+    const out=await openMapFile(bytes),result=comparableEntries(out,'');
+    for(const [path,e] of original){if(path===ref)continue;const x=result.get(path);if(!x||x.size!==e.size||x.crc!==e.crc)fail('Arquivo original inesperadamente alterado: '+path);}
+    if(result.size!==original.size+(original.has(ref)?0:1)+pack.files.size)fail('Quantidade de arquivos inesperada.');
+    for(const [path,data] of pack.files){const x=result.get(folder+'/'+path);if(!x||x.size!==data.length||crc32(await x.read())!==crc32(data))fail('Falha na verificação do pack BX.');}
+    const verified=await auditPacks(out,'');
+    if(verified.uncertain||!verified.packs.some(p=>p.id===fpsId&&p.enabled))fail('Referência do pack não confirmada.');
+    onProgress('Pack verificado; banco e texturas originais preservados no índice.');
+    return {bytes,profile,packId:fpsId,effects:pack.files.size-1,expanded,scope:'Apenas efeitos gráficos de fumaça; sem modificação de texturas, entidades, banco ou simulação. Compatibilidade e FPS no PS4 pendentes.'};
+  }
   // All transformations are on an independent map copy, not the live save.
   const packUUID=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x);
   const packVersion=x=>Array.isArray(x)&&x.length===3&&x.every(n=>Number.isInteger(n)&&n>=0);
@@ -1188,6 +1258,6 @@ const Bridge = (() => {
     return bytes;
   }
 
-  return {openMapFile,compareLogicalDatabases,performanceOverview,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
+  return {openMapFile,createFPSPack,prepareFPSWorld,compareLogicalDatabases,performanceOverview,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
 })();
 

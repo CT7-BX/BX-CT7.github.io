@@ -13,7 +13,7 @@ function candidateReady(){return !!editedCandidate&&worldFiles().length===1&&edi
 function validModel(){return !!client&&models.some(m=>m.id===$('model').value);}
 function describeSource(){const files=worldFiles();$('console-world-source').textContent=consoleSnapshot?'PS4: '+consoleSnapshot.name+' · snapshot protegido':files.length===1?'Arquivo ativo: '+files[0].name:files.length>1?files.length+' arquivos na fila · edição requer apenas um arquivo':'Nenhum mundo selecionado.';}
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'5.1.0-alpha2',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'5.1.0-alpha3',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -57,6 +57,8 @@ function pairControls(){
   $('repair-report').disabled=busy||worldFiles().length!==1;
   $('advanced-audit').disabled=busy||worldFiles().length!==1;
   $('auto-optimize').disabled=busy||worldFiles().length!==1;
+  $('fps-apply').disabled=busy||worldFiles().length!==1;
+  $('fps-profile').disabled=busy;$('fps-export').disabled=busy;
   $('region-audit').disabled=busy||worldFiles().length!==1;
   $('compare-logical').disabled=busy||worldFiles().length!==1||!$('realm-reference').files.length;
   $('map-refresh').disabled=busy||!levelScan?.chunks.length;
@@ -133,7 +135,7 @@ $('world-search').addEventListener('input',()=>{filterWorlds();controls();});
 $('model').addEventListener('change',()=>{if(consoleSnapshot&&consoleSnapshot.model!==$('model').value){consoleSnapshot=null;resetEditorSource();status('Referência alterada. Abra o novo mundo do PS4 para editar.');}controls();});
 $('pause-transfer').addEventListener('click',()=>{if(uploadActive){pauseRequested=true;controls();status('Pausa solicitada. O bloco atual será confirmado antes de parar.');}});
 function resetEditorSource(){
-  savedTemplates=[];structureSource=null;levelScan=null;levelSource=null;clearCandidate();
+  savedTemplates=[];structureSource=null;levelScan=null;levelSource=null;clearCandidate();$('fps-result').textContent='';
   isolationFile=null;isolationItems=[];runComplete=false;
   for(const id of ['structure-download','structure-world-download','record-download','edited-world-download','download-copy','optimized-download','isolation-download'])$(id).hidden=true;
   for(const id of ['player-preview','entity-preview','chunk-grid','optimization-result','region-result'])$(id).textContent='';
@@ -274,6 +276,16 @@ async function resizeMapPNG(bytes,plan){
     const png=await new Promise((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('Falha ao gerar PNG.')),'image/png'));return new Uint8Array(await png.arrayBuffer());
   }finally{URL.revokeObjectURL(url);}
 }
+$('fps-export').addEventListener('click',()=>{
+  if(busy)return;try{const profile=$('fps-profile').value||'quality';fileLink('fps-download',Bridge.createFPSPack(profile),'BX-FPS-Boost-'+profile+'.mcpack','application/zip');$('fps-result').textContent='Pack gerado. A compatibilidade no PS4 ainda precisa de teste.';}catch(e){recordError(e);}
+});
+$('fps-apply').addEventListener('click',async()=>{
+  if(busy||worldFiles().length!==1)return;controls(true);clearCandidate();$('optimized-download').hidden=true;$('fps-result').textContent='';
+  try{const profile=$('fps-profile').value||'quality',source=await Bridge.openMapFile(worldFiles()[0]),copy=await Bridge.prepareFPSWorld(source,profile,message=>status(message));
+    setCandidate(copy.bytes);fileLink('optimized-download',copy.bytes,'BX-FPS-'+profile+'.mcworld','application/zip');
+    report.fpsBoost={profile,effects:copy.effects,scope:copy.scope};$('fps-result').textContent=copy.effects+' efeitos configurados. Cópia pronta para enviar ao PS4.';status(copy.scope);
+  }catch(e){recordError(e);$('fps-result').textContent=e.message;}finally{controls(false);}
+});
 $('auto-optimize').addEventListener('click',async()=>{
   if(busy||worldFiles().length!==1)return;controls(true);clearCandidate();$('optimized-download').hidden=true;
   try{
@@ -502,7 +514,7 @@ async function connectConsole(token,usingSaved=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(![report.version,'5.1.0-alpha1','5.0.3-candidate','5.0.2-candidate','5.0.1-candidate','5.0.0-candidate','4.1.4-candidate','4.1.3-candidate','4.1.2-candidate','4.1.1-candidate','4.1.0-candidate','4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
+    if(![report.version,'5.1.0-alpha2','5.1.0-alpha1','5.0.3-candidate','5.0.2-candidate','5.0.1-candidate','5.0.0-candidate','4.1.4-candidate','4.1.3-candidate','4.1.2-candidate','4.1.1-candidate','4.1.0-candidate','4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
     report.console=info;
     if(!info.chunkBytes){$('transfer-mode').value='legacy';if(lastContext?.transport==='chunk'){try{localStorage.setItem('bx-previous-chunk-context',JSON.stringify(lastContext));}catch{}lastContext=null;}}
     $('transfer-mode').disabled=!info.chunkBytes;

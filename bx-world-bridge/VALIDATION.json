@@ -1,5 +1,5 @@
 {
-  "version": "5.1.0-alpha2",
+  "version": "5.1.0-alpha3",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
   "build": "CI pending",
   "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 5.0.3 physical test pending",
@@ -40,7 +40,10 @@
     "direct region analysis",
     "active asset budgets",
     "native world list and read-only backup worker",
-    "2048px geometric icon and lightweight title transition"
+    "2048px geometric icon and lightweight title transition",
+    "original optional BX FPS Boost pack with 3 profiles",
+    "streamed installation on new world copy and resource conflict guard",
+    "standalone mcpack export"
   ],
   "pending": [
     "native free storage query",
@@ -60,7 +63,8 @@
     "physical validation of native backup and controller navigation",
     "actual compaction integration",
     "complete native editing",
-    "measured FPS and interaction latency"
+    "measured FPS and interaction latency",
+    "physical verification of particle overrides and frame pacing on Minecraft 26.34 PS4"
   ],
   "limits": {
     "inputMiB": 256,

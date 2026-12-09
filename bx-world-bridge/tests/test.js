@@ -315,6 +315,23 @@ async function runBridgeTests(api, fs, folder) {
     check(Buffer.from(await copy.entries.get('level.dat').read()).equals(Buffer.from(source.get('level.dat'))),'Large map path preserves level.dat bytes');
     await rejects(()=>api.openMapFile({...virtual,size:api.limits.largeInput+1}),'1536 MiB');
   }
+  {
+    const clean=await api.prepareLargeMap(await api.openMapFile(new Blob([w])),{removePacks:true});
+    const source=await api.openMapFile(clean.bytes);
+    for(const [profile,cap,count] of [['quality',36,1],['balanced',24,2],['extreme',12,2]]){
+      const pack=await api.openMapFile(api.createFPSPack(profile));
+      const metadata=JSON.parse(new TextDecoder().decode(await pack.entries.get('manifest.json').read()));
+      check(metadata.modules[0].type==='resources'&&pack.entries.size===count+1,'FPS pack has only resource definitions');
+      const particle=JSON.parse(new TextDecoder().decode(await pack.entries.get('particles/basic_smoke.json').read()));
+      check(particle.particle_effect.components['minecraft:emitter_rate_manual'].max_particles===cap,'FPS profile cap');
+      const output=await api.prepareFPSWorld(source,profile),after=await api.openMapFile(output.bytes);
+      const comparison=await api.compareWorldArchives(source,after);
+      check(output.effects===count&&comparison.categories.database.changed===0&&comparison.categories.database.onlySource===0&&comparison.categories.database.onlyReference===0,'FPS pack preserves database');
+      check((await api.auditPacks(after,'')).packs.some(p=>p.id===output.packId&&p.enabled),'FPS pack activated');
+      await rejects(()=>api.prepareFPSWorld(after,profile),'já está presente');
+    }
+    await rejects(()=>api.prepareFPSWorld(source,'invalid'),'Perfil FPS inválido');
+  }
   await fs.writeFile(folder+'/generated-test.zip',packed.bytes);
   return {checks,status:'passed',scope:'Synthetic ZIP, NBT and SFO fixtures; not a console test'};
 }
