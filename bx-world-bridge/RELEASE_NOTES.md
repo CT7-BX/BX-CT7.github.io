@@ -1,3 +1,7 @@
+## BX World Bridge 5.0.3 Candidate — Mundo ativo
+
+Um painel global de fonte compartilhada, um seletor instalado, seleção local imediata, navegação reduzida a seis áreas, ferramentas avançadas recolhidas, envio direto da última cópia local preparada, validação da referência e controles de transferência conforme o suporte do receptor. Não sobrescreve saves. Edições independentes partem da fonte selecionada. Teste físico pendente.
+
 ## BX World Bridge 5.0.2 Candidate — Editor workspace
 
 Interface por áreas, seletor independente de mundo instalado, abertura de snapshot protegido e gravação de uma cópia sem depender do filtro de importação. Ajustes de estruturas/packs podem preparar uma cópia para envio. Cada edição parte da fonte original; não há edição direta do save. Corrige sintaxe do preparo 5.0.1. Teste físico pendente.

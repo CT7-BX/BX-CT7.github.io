@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='bx-startup-') as folder:
                     '-o', str(safe)], check=True)
     subprocess.run([str(safe)], check=True)
     log = data / 'startup-safe.log'
-    expected = '5.0.2-candidate\nsafe_complete\n'
+    expected = '5.0.3-candidate\nsafe_complete\n'
     assert log.read_text() == expected
     for directory in ('history', 'backups', 'jobs', 'transfers'):
         (data / directory).mkdir()
@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#define BX_VERSION "5.0.2-candidate"
+#define BX_VERSION "5.0.3-candidate"
 #define BX_PORT 8087
 #define font_adonais_regular 0
 #define FONT_ALIGN_LEFT 0
@@ -169,6 +169,6 @@ int main(void){
     binary=work/'trace'
     subprocess.run([*flags, f'-DBX_DIAG_ROOT="{data}"', str(native/'bx_startup.c'),str(harness),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
-    assert (data/'startup-legacy.log').read_text()=='5.0.2-candidate\nscreen_running\n'
-    assert (data/'import.log').read_text()=='5.0.2-candidate\nbody_receive\n'
+    assert (data/'startup-legacy.log').read_text()=='5.0.3-candidate\nscreen_running\n'
+    assert (data/'import.log').read_text()=='5.0.3-candidate\nbody_receive\n'
 print('Independent import trace persistence passed.')
