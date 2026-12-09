@@ -143,12 +143,3 @@ for p in (apollo/'include').glob('*.h'):
     if s!=changed:p.write_text(changed)
 shutil.copy(root/'README.md',apollo/'BX-README.md')
 print('BX World Bridge native overlay applied; embedded page:',len(page),'bytes')
-
-, 'VERSION     := 05.01', s);assert n==1, 'Expected exactly one VERSION declaration';p.write_text(s);(apollo/'sce_sys/param.sfo').unlink(missing_ok=True)
-# Preserve the upstream credits and license while separating this fork's data.
-for p in (apollo/'include').glob('*.h'):
-    s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')
-    if s!=changed:p.write_text(changed)
-shutil.copy(root/'README.md',apollo/'BX-README.md')
-print('BX World Bridge native overlay applied; embedded page:',len(page),'bytes')
-
