@@ -13,7 +13,7 @@ async function runUITests(fs,vm,platform,root) {
   function setup(mode='success',persistent=new Map(),paired=new Set()){
     const nodes=new Map(),requests=[],jobs=new Map(),blobs=new Map(),saved=new Map(),uploads=[];let sends=0,api,clicked;
     let stored=mode==='empty'?[]:[{id:'a'.repeat(32),created:1,bytes:backup.length}];
-    function element(id='') {return {id,value:'',textContent:'',className:'',hidden:false,disabled:false,files:[],events:{},children:[],addEventListener(n,f){this.events[n]=f;},appendChild(x){this.children.push(x);},replaceChildren(...x){this.children=x;if(['model','backups'].includes(id))this.value=x[0]?.value||'';},click(){clicked=this;}};}
+    function element(id='') {return {id,value:'',textContent:'',className:'',hidden:false,disabled:false,files:[],events:{},children:[],addEventListener(n,f){this.events[n]=f;},appendChild(x){this.children.push(x);},replaceChildren(...x){this.children=x;if(['model','backups','editor-world'].includes(id))this.value=x[0]?.value||'';},click(){clicked=this;}};}
     const node=id=>{if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id);};
     const json=value=>({ok:true,headers:{get:()=> 'application/json'},json:async()=>value});
     const file=value=>({ok:true,headers:{get:()=> 'application/zip'},arrayBuffer:async()=>value.buffer.slice(value.byteOffset,value.byteOffset+value.length)});
@@ -85,6 +85,10 @@ async function runUITests(fs,vm,platform,root) {
   const originalBackup=t.api.openZip(backup);
   check(t.uploads[2].entries.has('world_behavior_packs.json')===originalBackup.entries.has('world_behavior_packs.json'),'Backup restore ignores the queue pack choice');
   t=setup();await connect(t);
+  check(t.node('open-console-world').disabled,'Editor requires explicit selection');
+  t.node('editor-world').value=model;await t.node('editor-world').events.change();
+  check(!t.node('open-console-world').disabled,'Editor uses independent world picker');
+  t.node('world-search').value='no matching model';await t.node('world-search').events.input();
   await t.click('open-console-world');
   check(t.node('console-world-source').textContent.includes('snapshot protegido'),'Installed world opens from a protected snapshot');
   check(!t.node('prepare-copy').disabled&&t.node('install').disabled,'Snapshot enables editing but not the ordinary import queue');

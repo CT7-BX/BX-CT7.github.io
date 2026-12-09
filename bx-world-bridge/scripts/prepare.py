@@ -132,7 +132,11 @@ s=replace_once(s,'\tinitInternal();','\tif (!initInternal()) { bx_checkpoint("sy
 s=replace_once(s,'\tinitPad();','\tif (!initPad()) { bx_checkpoint("pad_init_error"); return -1; }')
 
 p.write_text(s)
-p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001');s,n=re.subn(r'(?m)^VERSION[ \t]*:=[ \t]*[^\r\n]+
+p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001')
+s,n=re.subn(r'(?m)^VERSION[ \t]*:=[ \t]*[^\r\n]+$', 'VERSION     := 05.02', s)
+assert n==1, 'Expected exactly one VERSION declaration'
+p.write_text(s)
+(apollo/'sce_sys/param.sfo').unlink(missing_ok=True)
 # Preserve the upstream credits and license while separating this fork's data.
 for p in (apollo/'include').glob('*.h'):
     s=p.read_text();changed=s.replace('/data/apollo','/data/bx-world/apollo').replace('APOL00004','BXWB00001')

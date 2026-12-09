@@ -1,3 +1,7 @@
+## BX World Bridge 5.0.2 Candidate — Editor workspace
+
+Interface por áreas, seletor independente de mundo instalado, abertura de snapshot protegido e gravação de uma cópia sem depender do filtro de importação. Ajustes de estruturas/packs podem preparar uma cópia para envio. Cada edição parte da fonte original; não há edição direta do save. Corrige sintaxe do preparo 5.0.1. Teste físico pendente.
+
 ## BX World Bridge 5.0.1 Candidate — Import stability hotfix
 
 Corrige a compilação dos testes de recepção, reduz a pressão na pilha de importação com buffers alocados no heap, acrescenta checkpoints de gravação e verifica APP_VER/VERSION no SFO. Publicação separada da 5.0.0, sem substituir o pacote anterior. Ajuste leve de nitidez do ícone ampliado; a fonte de 160 × 160 ainda limita a resolução. Causa do fechamento e estabilidade no console ainda não comprovadas. Faça backup e teste com um mundo pequeno.
