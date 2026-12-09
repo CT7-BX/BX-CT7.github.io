@@ -25,7 +25,7 @@
  }
  function testReportInterface() {
    try {
-     var sample={kind:'diagnostico-local',results:[['Interface','ok']]};
+     var sample={kind:'diagnostico-local',results:[['Interface','ação e informação']]};
      var box=document.createElement('div'), field=document.createElement('textarea');
      field.value=JSON.stringify(sample);
      box.appendChild(field);
@@ -33,7 +33,7 @@
      var label=document.createElement('span');
      set(label,restored.results[0][1]);
      box.appendChild(label);
-     return restored.kind===sample.kind&&restored.results[0][0]==='Interface'&&label.textContent==='ok'?'operacional (amostra local)':'falhou';
+     return restored.kind===sample.kind&&restored.results[0][0]==='Interface'&&label.textContent===sample.results[0][1]?'operacional (amostra local)':'falhou';
    } catch(e) {return 'falhou ou API indisponível';}
  }
  function renderResults(items,query) {
@@ -96,6 +96,7 @@
      ['Visibilidade da página',typeof document.visibilityState==='string'?(document.visibilityState==='visible'?'visível':document.visibilityState==='hidden'?'em segundo plano':'estado: '+document.visibilityState):'API indisponível'],
      ['Preferência por movimento reduzido',(function(){try{return typeof window.matchMedia==='function'?(window.matchMedia('(prefers-reduced-motion: reduce)').matches?'ativada':'não ativada ou não suportada'):'API indisponível';}catch(e){return 'consulta indisponível';}})()],
      ['Desbloqueio BX-HEN','não implementado'],
+     ['nexHEN (referência documental)','v1.00 (08/12/2026); firmware 14.04 declarado pelo autor; não integrado nem validado no BX-HEN'],
      ['DeadHEN (referência documental)','V1.0.0; build declarada para 14.02; ItsSploited-IDntUseModz; não integrado nem validado no PS4'],
      ['PhantomHEN (referência documental)','V3 / HEN 184; firmware 14.02 declarado por idntusemodz; não integrado nem validado no PS4'],
      ['PhantomHEN (base anterior)','ZIP PS4HEN v2.2.0 BETA: faixa 5.05 a 12.02 declarada; distinta da V3'],
@@ -159,6 +160,8 @@
      'PhantomHEN-Webkit: repositório distinto; documentação declara 14.00 e 14.02; licença não identificada; execução não validada pelo BX-HEN.',
      'DeadHEN: licenças dos componentes não verificadas integralmente.',
      'PS4 HEN Plugins: MIT na raiz; componente de servidor GPL-3.0 ou posterior.',
+     'nexHEN v1.00 (ItsJokerZz, 08/12/2026): GPL-3.0 ou posterior. A documentação menciona monitoramento de FPS, CPU, memória e temperaturas; esses recursos nativos não estão disponíveis neste diagnóstico de navegador.',
+     'A declaração documental de firmware 14.04 não comprova desbloqueio nem funcionamento no BX-HEN. Fonte: README e publicação v1.00 do projeto ItsJokerZz/nexHEN.',
      '',
      'Estas referências não representam componentes instalados, nem confirmação de compatibilidade.'
    ],'Referências e licenças','Informações documentais; nenhum componente executado.');
