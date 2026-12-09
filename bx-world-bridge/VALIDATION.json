@@ -1,5 +1,5 @@
 {
-  "version": "5.1.0-alpha4",
+  "version": "5.1.0-alpha5",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
   "build": "CI pending",
   "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 5.0.3 physical test pending",
@@ -47,7 +47,10 @@
     "shared hardware selector, manual Fat/Slim/Pro, conservative unknown fallback",
     "native Neo-mode class query",
     "simulation-only hardware profiles with streaming parity",
-    "hardware-adapted optional FPS Boost"
+    "hardware-adapted optional FPS Boost",
+    "read-only world structure benchmark in browser with explicit non-game-FPS labeling",
+    "PS4 system diagnostic panel exposing only reported firmware and hardware class",
+    "VCFG frame-generation research notes, separated from production PKG"
   ],
   "pending": [
     "native free storage query",
@@ -69,7 +72,10 @@
     "complete native editing",
     "measured FPS and interaction latency",
     "physical verification of particle overrides and frame pacing on Minecraft 26.34 PS4",
-    "physical Fat/Slim/Pro tests, including hardware class detection and benchmark"
+    "physical Fat/Slim/Pro tests, including hardware class detection and benchmark",
+    "physical Minecraft FPS/frame pacing/latency measurements on Fat, Slim and Pro",
+    "VCFG compatibility and stability verification on Minecraft CUSA00265",
+    "native CPU/GPU/RAM/thermal telemetry availability assessment"
   ],
   "limits": {
     "inputMiB": 256,

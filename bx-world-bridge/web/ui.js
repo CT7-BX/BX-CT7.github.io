@@ -13,7 +13,7 @@ function candidateReady(){return !!editedCandidate&&worldFiles().length===1&&edi
 function validModel(){return !!client&&models.some(m=>m.id===$('model').value);}
 function describeSource(){const files=worldFiles();$('console-world-source').textContent=consoleSnapshot?'PS4: '+consoleSnapshot.name+' · snapshot protegido':files.length===1?'Arquivo ativo: '+files[0].name:files.length>1?files.length+' arquivos na fila · edição requer apenas um arquivo':'Nenhum mundo selecionado.';}
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'5.1.0-alpha4',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'5.1.0-alpha5',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -68,8 +68,8 @@ function pairControls(){
   $('duplicate-world').disabled=busy||!validModel();
   $('repair-report').disabled=busy||worldFiles().length!==1;
   $('advanced-audit').disabled=busy||worldFiles().length!==1;
-  $('auto-optimize').disabled=busy||worldFiles().length!==1;
-  $('fps-apply').disabled=busy||worldFiles().length!==1;
+  $('auto-optimize').disabled=busy||worldFiles().length!==1;\n  $('benchmark-run').disabled=busy||worldFiles().length!==1;
+  $('fps-apply').disabled=busy||worldFiles().length!==1;\n  $('benchmark-run').disabled=busy||worldFiles().length!==1;
   $('fps-profile').disabled=busy;$('fps-export').disabled=busy;
   $('region-audit').disabled=busy||worldFiles().length!==1;
   $('compare-logical').disabled=busy||worldFiles().length!==1||!$('realm-reference').files.length;
@@ -97,13 +97,13 @@ function pairControls(){
   $('forget-pair').disabled=busy;
   $('rename-pair').disabled=busy||!savedPair;
 }
-function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}
+function status(text,error=false){$('status').textContent=text;$('status').className=error?'error':'';}\nfunction updateSystemDiagnostics(){const c=report.console||{};const lines=['Firmware: '+(c.firmware||'não informado'),'Classe de hardware: '+({pro:'PS4 Pro',standard:'PS4 Fat/Slim',unknown:'não identificada'}[c.hardwareClass]||'não informada'),'FPS do jogo: não disponível por esta API','RAM livre: não disponível por esta API','Temperatura: não disponível por esta API','Frequências CPU/GPU: não disponíveis e não modificadas'];$('system-diagnostics').textContent=lines.join('\\n');}
 function largeMap(file,index){
   return file.size>Bridge.limits.input||index.total>Bridge.limits.expanded-32*1048576;
 }
 const removeWorldPacks=()=>$('world-packs').value==='remove';
 function controls(value=busy){
-  busy=value;$('console-hardware').disabled=busy;updateHardware();for(const id of ['key','connect','model','world','world-packs','backups','performance-profile','edit-name','edit-difficulty','edit-mode','edit-x','edit-y','edit-z','recover-meta','transfer-mode','copy-profile','texture-input','texture-factor','world-search','auto-backup',...ruleKeys.map(k=>'rule-'+k)])$(id).disabled=busy;
+  busy=value;$('console-hardware').disabled=busy;updateHardware();updateSystemDiagnostics();for(const id of ['key','connect','model','world','world-packs','backups','performance-profile','edit-name','edit-difficulty','edit-mode','edit-x','edit-y','edit-z','recover-meta','transfer-mode','copy-profile','texture-input','texture-factor','world-search','auto-backup',...ruleKeys.map(k=>'rule-'+k)])$(id).disabled=busy;
   for(const id of ['isolate-sky','addon-files','upgrade-pack','repair-case'])$(id).disabled=busy||removeWorldPacks();
   $('transfer-mode').disabled=busy||!client||!report.console?.chunkBytes;
   $('refresh').disabled=busy||!client;$('install').disabled=busy||!!consoleSnapshot||!validModel()||!worldFiles().length||runComplete;
@@ -746,7 +746,7 @@ document.addEventListener?.('click',event=>{
   const target=$(link.getAttribute('href').slice(1)),section=target?.closest?.('[data-page]');
   if(section){event.preventDefault();showPage(section.dataset.page.split(' ')[0]);target.scrollIntoView?.({block:'start'});}
 });
-showPage('home');
+$('benchmark-run').addEventListener('click',async()=>{if(busy||worldFiles().length!==1)return;controls(true);const started=performance.now();$('benchmark-result').textContent='Analisando arquivos e tabelas do mundo…';try{const file=worldFiles()[0],result=await Bridge.inspectMap(file,phase=>status(phase));const elapsed=performance.now()-started;const output={type:'world-structure-diagnostic',scope:'browser-file-analysis-not-game-benchmark',file:file.name,sizeMiB:Number((file.size/1048576).toFixed(2)),analysisMilliseconds:Math.round(elapsed),worldVersion:result.worldVersion,checkedFiles:result.checked,expandedBytes:result.expanded,databaseBytes:result.performance.databaseBytes,databaseTables:result.performance.databaseTables,activeTextures:result.performance.activeTextureCount,textureBytesRGBAEstimate:result.performance.activeTextureRGBABytes,particleFiles:result.performance.particleFiles,animationFiles:result.performance.animationFiles,simulationDistance:result.performance.simulationDistance,textureConflicts:result.performance.texturePathConflicts,warnings:result.warnings};report.benchmark=output;$('benchmark-result').textContent=JSON.stringify(output,null,2);status('Diagnóstico concluído. Os números descrevem o arquivo, não FPS nem latência do Minecraft.');}catch(e){$('benchmark-result').textContent='Diagnóstico não concluído: '+e.message;status(e.message,true);}finally{controls(false);}});\nshowPage('home');
 controls(false);
 const autoConnect=savedPair&&!$('key').value?connectConsole(savedPair.credential,true):Promise.resolve();
 window.addEventListener('pageshow',event=>{
