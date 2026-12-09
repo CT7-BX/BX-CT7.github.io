@@ -19,7 +19,11 @@
     function error(reason) {
         if (finished || failed) return;
         failed = true; stopIdle();
-        status.textContent = 'Não foi possível atualizar o cache.\n' + reason + '\nConfira a conexão e tente novamente. Esta mensagem ficará visível.';
+        var activationFailed = /ativar o novo cache|activate (?:the )?(?:new )?cache/i.test(reason);
+        if (progress) progress.setAttribute('aria-valuetext', 'Atualização não concluída');
+        status.textContent = activationFailed
+            ? 'Falha na ativação do cache.\n' + reason + '\nO progresso do download não comprova a ativação. Evite repetir a tentativa; use Voltar ao site. A causa não foi confirmada.'
+            : 'Não foi possível atualizar o cache.\n' + reason + '\nA atualização não foi confirmada. Verifique a conexão se houver falha de rede ou use Voltar ao site.';
         actions(true);
     }
     function activity() {
