@@ -110,6 +110,16 @@ async function runBridgeTests(api, fs, folder) {
   const simOnly=await api.inspect(perf,s,()=>{},{performanceProfile:'simulation-only'});
   check(api.levelMeta(simOnly.files.get('level.dat')).meta.serverChunkTickRange===4&&simOnly.addons.disabled.length===0,'Simulation-only preserves active packs');
   check(Buffer.from(simOnly.files.get('db/000002.ldb')).equals(Buffer.from(f.get('db/000002.ldb'))),'Simulation-only preserves database');
+  for(const [selection,detected,model,cap,fps] of [['auto','unknown','unknown',4,'balanced'],['auto','standard','standard',4,'balanced'],['auto','pro','pro',6,'quality'],['fat','pro','fat',4,'balanced'],['slim','unknown','slim',4,'balanced'],['pro','standard','pro',6,'quality']]){
+    const p=api.hardwareProfile(selection,detected);
+    check(p.model===model&&p.simulationCap===cap&&p.fps===fps,'Hardware profile '+selection+'/'+detected);
+    const prepared=await api.inspect(perf,s,()=>{},{performanceProfile:p.simulation});
+    check(api.levelMeta(prepared.files.get('level.dat')).meta.serverChunkTickRange===cap&&prepared.addons.disabled.length===0,'Hardware tuning preserves packs');
+    const large=await api.prepareLargeMap(await api.openMapFile(new Blob([perf])),{performanceProfile:p.simulation});
+    const z=await api.openMapFile(large.bytes);
+    check(api.levelMeta(await z.entries.get('level.dat').read()).meta.serverChunkTickRange===cap,'Hardware tuning streaming parity');
+    check((await api.auditPacks(z,'')).packs.some(p=>p.enabled),'Active packs preserved by hardware tuning');
+  }
   const streamSource=await api.openMapFile(new Blob([perf]));
   const overview=await api.performanceOverview(streamSource);
   check(overview.simulationDistance===8&&overview.database.tables===1,'Bounded performance overview');

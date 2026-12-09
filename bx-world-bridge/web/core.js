@@ -199,7 +199,13 @@ const Bridge = (() => {
     }
     return {packs,issues:[...new Set(issues)],active,candidates,isolationCandidates,activationCandidates,textureReferences:{unresolvedCount,examples:unresolved,registryErrors,note:'Ausentes nos pacotes incorporados ativos; podem existir no jogo base, subpacks ou recursos globais.'},disabled:[],refs,uncertain};
   }
-  function performanceProfile(value){return ({fat:'performance',slim:'performance',pro:'balanced',auto:'performance'})[value]||(['balanced','performance','simulation-only'].includes(value)?value:'original');}
+  // Hardware profiles never isolate packs or reduce texture resolution.
+  function hardwareProfile(selection='auto',detected='unknown'){
+    const manual=['fat','slim','pro'].includes(selection);
+    const model=manual?selection:detected==='pro'?'pro':detected==='standard'?'standard':'unknown';
+    return {model,source:manual?'manual':model==='unknown'?'fallback':'detected',simulation:model==='pro'?'simulation-pro':'simulation-only',fps:model==='pro'?'quality':'balanced',simulationCap:model==='pro'?6:4};
+  }
+  function performanceProfile(value){return ({fat:'simulation-only',slim:'simulation-only',pro:'simulation-pro',auto:'simulation-only'})[value]||(['balanced','performance','simulation-only','simulation-pro'].includes(value)?value:'original');}
   const crcTableC=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0x82f63b78^(i>>>1):i>>>1;return i>>>0;});
   function crc32c(bytes){let c=0xffffffff;for(const b of bytes)c=crcTableC[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
   function checkTable(raw){
@@ -299,7 +305,7 @@ const Bridge = (() => {
     return {simulationDistance:Number.isInteger(wm.meta.serverChunkTickRange)?wm.meta.serverChunkTickRange:null,databaseBytes:stats.databaseBytes,databaseTables:stats.databaseTables,tableChecks:stats.tableChecks,particleFiles:stats.particleFiles,animationFiles:stats.animationFiles,texturePathConflicts:stats.texturePathConflicts,activeTextureCount:active.reduce((n,p)=>n+p.textureStats.count,0),activeRGBABytes:active.reduce((n,p)=>n+p.textureStats.rgbaBytes,0),heavyCandidates,isolation:active.filter(p=>addons.isolationCandidates.includes(p.id)).map(p=>({id:p.id,name:p.name,rgbaBytes:p.textureStats.rgbaBytes,legacySky:p.legacy&&p.sky,heavy:heavyCandidates.includes(p.id)})).sort((a,b)=>Number(b.legacySky)-Number(a.legacySky)||Number(b.heavy)-Number(a.heavy)||b.rgbaBytes-a.rgbaBytes),packs:packs.map(p=>({id:p.id,name:p.name,enabled:p.enabled,...p.textureStats})),notes:['Estimativa RGBA de PNG, não consumo medido de VRAM.','CRC do ZIP, assinatura e checagem dos blocos de índice/metaíndice; não valida dados internos dos chunks.','Distância de renderização e modo gráfico são configurados no jogo.']};
   }
   function tuneSimulation(files,profile,report,warnings){
-    const cap=['performance','simulation-only'].includes(profile)?4:profile==='balanced'?6:null;
+    const cap=['performance','simulation-only'].includes(profile)?4:['balanced','simulation-pro'].includes(profile)?6:null;
     if(cap===null)return;
     const raw=files.get('level.dat'),parsed=levelMeta(raw),tag=parsed.offsets.serverChunkTickRange,before=parsed.meta.serverChunkTickRange;
     if(!tag||tag.type!==3||!Number.isInteger(before)||before<4||before>32){warnings.push('Distância de simulação não reconhecida; mantida sem alteração.');return;}
@@ -481,7 +487,7 @@ const Bridge = (() => {
     if(profile!=='original'){
       // Apply only the bounded metadata transformation here. Pack isolation
       // and resizing are not silently substituted for a selected profile.
-      if(profile!=='simulation-only')fail('Mapas grandes: escolha Original ou Apenas simulação; alterações de packs exigem uma cópia separada.');
+      if(!['simulation-only','simulation-pro'].includes(profile))fail('Mapas grandes: escolha Original ou Apenas simulação; alterações de packs exigem uma cópia separada.');
       const metadata=new Map([['level.dat',await header.read()]]);
       tuneSimulation(metadata,profile,optimization,warnings);
       if(optimization.simulationChange){
@@ -733,7 +739,7 @@ const Bridge = (() => {
     let optimization=null;
     if(profile!=='original'){
       if(options.isolatePack||options.enablePack)fail('Use a otimização em uma cópia separada da alteração individual de pacotes.');
-      const prior=await auditPacks(archiveFromMap(files),''),perf=performanceReport(stats,prior,wm),ids=new Set(profile==='simulation-only'?[]:prior.candidates);
+      const prior=await auditPacks(archiveFromMap(files),''),perf=performanceReport(stats,prior,wm),ids=new Set(['simulation-only','simulation-pro'].includes(profile)?[]:prior.candidates);
       if(profile==='performance')for(const id of perf.heavyCandidates)ids.add(id);
       if(ids.size)files.set('world_resource_packs.json',enc.encode(JSON.stringify(prior.refs.resource.filter(r=>!ids.has(String(r.pack_id).toLowerCase())))));
       optimization={profile,disabled:prior.packs.filter(p=>ids.has(p.id)).map(p=>p.name)};
@@ -1258,6 +1264,6 @@ const Bridge = (() => {
     return bytes;
   }
 
-  return {openMapFile,createFPSPack,prepareFPSWorld,compareLogicalDatabases,performanceOverview,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
+  return {openMapFile,hardwareProfile,createFPSPack,prepareFPSWorld,compareLogicalDatabases,performanceOverview,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
 })();
 

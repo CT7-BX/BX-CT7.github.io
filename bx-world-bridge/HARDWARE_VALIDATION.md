@@ -1,0 +1,5 @@
+# Alpha 4 hardware profiles
+
+One Legacy package, three chassis targets; no separate binary or system clock changes. Native read-only sceKernelIsNeoMode query reports Pro or standard class, not exact Fat/Slim identity. If no response or older receiver, use unknown fallback; manual selection overrides detected class for preparation only. Fat/Slim/unknown use optional simulation cap 4, Pro cap 6, never increase existing distance. FPS Boost adapted mode selects Balanced for standard or unknown and Quality for Pro. Original import remains default; no automatic loss of assets or activation of packs. Explicit advanced profiles remain separate. No runtime benchmark claim. 
+
+Physical release gate: on Fat, Slim, Pro verify startup and pairing; world selection and backup; import small/large representative worlds; open Minecraft at same version and settings; measure interaction delay, frame pacing, crashes and verify saves, packs and inventory. If query is unavailable or reports wrong class, use manual override and record firmware. No guarantee for every firmware or chassis until tested.

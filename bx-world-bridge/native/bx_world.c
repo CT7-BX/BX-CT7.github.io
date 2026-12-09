@@ -17,6 +17,7 @@
 #include <pthread.h>
 #include <zip.h>
 #include <orbis/NetCtl.h>
+#include <orbis/libkernel.h>
 #include <orbis/SaveData.h>
 #include "bx_web_abi.h"
 #include "saves.h"
@@ -585,8 +586,9 @@ static int bx_handler(web_request_t* req,web_response_t* res,void* unused)
     if(req->method==WEB_METHOD_GET){
         if(!strcmp(route,"info")){
             int fw=get_firmware_version();char firmware[32]="desconhecido",json[512];
+            int neo=sceKernelIsNeoMode();const char* hardware=neo==1?"pro":neo==0?"standard":"unknown";
             if(fw>=0)snprintf(firmware,sizeof(firmware),"%x.%02x",fw>>8,fw&255);
-            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"" BX_VERSION "\",\"firmware\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
+            snprintf(json,sizeof(json),"{\"ok\":true,\"version\":\"" BX_VERSION "\",\"firmware\":\"%s\",\"hardwareClass\":\"%s\",\"titleId\":\"CUSA00265\",\"inputLimit\":%llu,\"expandedLimit\":%llu,\"consoleTest\":\"pending\",\"pairingSession\":%s,\"templateLimit\":%llu}",firmware,hardware,(unsigned long long)BX_MAX_INPUT,(unsigned long long)BX_MAX_BYTES,session?"true":"false",(unsigned long long)BX_MAX_TEMPLATE);
             return reply(res,json,".json");
         }
         if(!strcmp(route,"fscheck")){
