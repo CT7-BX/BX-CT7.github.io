@@ -1,4 +1,6 @@
-# BX World Bridge 4.1.4 Candidate
+# BX World Bridge 5.0.1 Candidate
+
+Correção 5.0.1: buffers de importação alocados no heap, diagnóstico de montagem/cópia/verificação, teste do receptor corrigido e versão SFO conferida na CI. A arte de 160 × 160 continua como fonte provisória; a nitidez foi ajustada na ampliação. Teste físico pendente.
 
 O motor atual de importação foi preservado. Diagnóstico separado em `/data/bx-world/import.log` e pilha explícita nas threads HTTP do PS4. Teste físico pendente.
 

@@ -1,8 +1,8 @@
 {
-  "version": "5.0.0-candidate",
+  "version": "5.0.1-candidate",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
-  "build": "5.0.0 candidate CI requested; physical validation pending",
-  "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 4.1.4 pending",
+  "build": "5.0.1 candidate CI requested; physical validation pending",
+  "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 5.0.1 physical test pending",
   "implemented": [
     "bounded safe boot under separate title ID",
     "durable fixed-stage startup checkpoints",
