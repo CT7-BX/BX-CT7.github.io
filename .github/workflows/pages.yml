@@ -7,7 +7,7 @@ on:
         type: boolean
         required: false
         default: false
-  # 09:00, 15:00 and 21:00 America/Sao_Paulo (UTC-3).
+  # 08:00, 14:00 and 20:00 America/Cuiaba (UTC-4).
   # Scheduled builds verify the frozen revision without republishing it.
   # Only a reviewed main-branch push or manual dispatch publishes changes.
   schedule:
