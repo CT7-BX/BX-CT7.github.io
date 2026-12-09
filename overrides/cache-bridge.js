@@ -13,15 +13,27 @@
     }
     function fail(reason) { if (terminal) return; send('CACHE_ERROR', {reason:reason}); terminal = true; }
     function complete(type) { if (terminal || swapping) return; send(type); terminal = true; }
+    function describeError(error) {
+        var name = '', message = '';
+        try { name = error && error.name ? String(error.name) : 'Error'; } catch (ignore) { name = 'Error'; }
+        try { message = error && error.message ? String(error.message) : ''; } catch (ignore) { message = ''; }
+        message = message.replace(/[\r\n\t]+/g, ' ').slice(0, 120);
+        return name + (message ? ': ' + message : '');
+    }
     function swap() {
         if (terminal || swapping) return;
         swapping = true;
         try { cache.swapCache(); }
-        catch (error) { swapping = false; fail('Não foi possível ativar o novo cache.'); return; }
+        catch (error) {
+            swapping = false;
+            fail('Não foi possível ativar o novo cache. Detalhe técnico: ' +
+                 describeError(error) + '. Estado AppCache: ' + cache.status + '.');
+            return;
+        }
         send('CACHE_CHECKING', {reason:'Ativando os arquivos da publicação.'});
         // Only the reloaded document may confirm which release is actually loaded.
         try { window.location.reload(); }
-        catch (error) { swapping = false; fail('O cache foi recebido, mas o navegador bloqueou sua reabertura.'); }
+        catch (error) { swapping = false; fail('O cache foi recebido, mas o navegador bloqueou sua reabertura: ' + describeError(error)); }
     }
     if (!cache) { fail('Este navegador não oferece o cache offline usado pelo PS4.'); return; }
     if (!/^[a-f0-9]{40}$/.test(revision) && revision !== 'local-build') { fail('A página de cache não informou uma revisão válida.'); return; }
@@ -43,6 +55,6 @@
     if (cache.status === 4) swap();
     else if (cache.status === 5) fail('O cache foi marcado como obsoleto pelo navegador.');
     else if (cache.status === 1) {
-        try { cache.update(); } catch (error) { fail('Não foi possível iniciar a conferência do manifesto.'); }
+        try { cache.update(); } catch (error) { fail('Não foi possível iniciar a conferência do manifesto: ' + describeError(error)); }
     }
 })();
