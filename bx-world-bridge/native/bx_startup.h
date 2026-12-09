@@ -2,7 +2,7 @@
 #ifndef BX_STARTUP_H
 #define BX_STARTUP_H
 
-#define BX_VERSION "5.0.3-candidate"
+#define BX_VERSION "5.1.0-alpha1"
 #ifndef BX_DIAG_ROOT
 #define BX_DIAG_ROOT "/data/bx-world"
 #endif

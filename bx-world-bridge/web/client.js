@@ -35,7 +35,7 @@ class BXClient {
     const template=await this.request('template/'+encodeURIComponent(model),{timeout:180000});
     if(!(template instanceof Uint8Array))throw new Error('O PS4 não retornou um modelo de mundo.');
     if(mapIndex){
-      const result=await Bridge.prepareLargeMap(mapIndex,{removePacks},template);
+      const result=await Bridge.prepareLargeMap(mapIndex,{removePacks,performanceProfile:fromBackup?'original':performanceProfile},template);
       return {result,body:result.bytes};
     }
     const result=await Bridge.inspect(input,template,message=>this.progress({status:'validating',message}),{fromConsoleBackup:fromBackup,isolateLegacySky,performanceProfile,removePacks,reuseCompression:compact||!chunkMode});

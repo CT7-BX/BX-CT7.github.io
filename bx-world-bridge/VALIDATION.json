@@ -1,7 +1,7 @@
 {
-  "version": "5.0.3-candidate",
+  "version": "5.1.0-alpha1",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
-  "build": "5.0.3 candidate CI requested; physical validation pending",
+  "build": "Experimental branch, CI and physical validation pending",
   "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 5.0.3 physical test pending",
   "implemented": [
     "bounded safe boot under separate title ID",
@@ -31,7 +31,11 @@
     "simulation-only profile",
     "entity hotspots",
     "sorted ZIP names and compression reuse",
-    "BX visual identity, package icons and accessible web dashboard"
+    "BX visual identity, package icons and accessible web dashboard",
+    "bounded archive performance overview",
+    "streamed simulation-only metadata tuning",
+    "lossless archive index comparison",
+    "nonblocking native import progress snapshot"
   ],
   "pending": [
     "native free storage query",
@@ -44,7 +48,10 @@
     "physical validation of the snapshot and import path",
     "full implementation of remaining roadmap entries",
     "physical FPS measurement and CE-34878-0 verification",
-    "full animated splash and controller-operated tool dashboard"
+    "full animated splash and controller-operated tool dashboard",
+    "Bedrock-compatible logical LevelDB compaction, verified on copies",
+    "measured performance improvement versus native/Realms samples",
+    "native menu, icon and splash"
   ],
   "limits": {
     "inputMiB": 256,

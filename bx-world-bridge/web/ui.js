@@ -13,7 +13,7 @@ function candidateReady(){return !!editedCandidate&&worldFiles().length===1&&edi
 function validModel(){return !!client&&models.some(m=>m.id===$('model').value);}
 function describeSource(){const files=worldFiles();$('console-world-source').textContent=consoleSnapshot?'PS4: '+consoleSnapshot.name+' · snapshot protegido':files.length===1?'Arquivo ativo: '+files[0].name:files.length>1?files.length+' arquivos na fila · edição requer apenas um arquivo':'Nenhum mundo selecionado.';}
 const ruleKeys=['keepinventory','dodaylightcycle','doweathercycle','mobgriefing','domobspawning','showcoordinates'];
-let report={tool:'BX World Bridge',version:'5.0.3-candidate',consoleTest:'pending',results:[]};
+let report={tool:'BX World Bridge',version:'5.1.0-alpha1',consoleTest:'pending',results:[]};
 try{lastJob=sessionStorage.getItem('bx-last-job')||'';}catch{}
 try{lastContext=JSON.parse(localStorage.getItem('bx-transfer-context')||sessionStorage.getItem('bx-last-context')||'null');if(lastContext?.transport==='chunk')lastJob=lastContext.id||lastJob;}catch{}
 let savedPair=null;
@@ -177,8 +177,9 @@ $('save-edited-console').addEventListener('click',async()=>{
   controls(true);
   try{
     status('Gravando cópia editada como um novo mundo…');
-    const bytes=await new Blob([candidate.bytes]).arrayBuffer();
-    const {result}=await importOne(bytes,'BX-editado.mcworld',!!candidate.snapshot,null,target,true);
+    const blob=new Blob([candidate.bytes]),index=await Bridge.openMapFile(blob),large=largeMap(blob,index);
+    const bytes=large?null:await blob.arrayBuffer();
+    const {result}=await importOne(bytes,'BX-editado.mcworld',!!candidate.snapshot,large?index:null,target,true);
     clearCandidate();await lists();status('Cópia editada gravada: '+result.saveId+'. Mundo original e backup preservados.');
   }catch(e){recordError(e);}finally{controls(false);}
 });
@@ -274,7 +275,22 @@ async function resizeMapPNG(bytes,plan){
 }
 $('auto-optimize').addEventListener('click',async()=>{
   if(busy||worldFiles().length!==1)return;controls(true);clearCandidate();$('optimized-download').hidden=true;
-  try{const input=await worldFiles()[0].arrayBuffer(),before=await Bridge.inspectMap(input),profile=$('auto-profile').value||'auto',copy=await Bridge.prepareCopy(input,{performanceProfile:profile,optimizeTextures:profile!=='simulation-only',resizeTexture:resizeMapPNG},message=>status(message));
+  try{
+    const file=worldFiles()[0],profile=$('auto-profile').value||'lossless',index=await Bridge.openMapFile(file);
+    if(profile==='lossless'||profile==='simulation-only'){
+      const before=await Bridge.performanceOverview(index,message=>status(message));
+      const copy=await Bridge.prepareLargeMap(index,{performanceProfile:profile==='lossless'?'original':'simulation-only'});
+      const output=await Bridge.openMapFile(copy.bytes);
+      const comparison=await Bridge.compareWorldArchives(index,output);
+      if(comparison.categories.database.changed||comparison.categories.database.onlySource||comparison.categories.database.onlyReference||comparison.categories.packs.changed||comparison.categories.packs.onlySource||comparison.categories.packs.onlyReference||comparison.categories.other.onlySource||comparison.categories.other.onlyReference||comparison.categories.other.changed!==(copy.optimization.simulationChange?1:0)||comparison.examples.some(x=>x.state==='changed'&&x.path!=='level.dat'))throw Error('Cópia recusada: arquivos inesperadamente alterados.');
+      report.optimized={profile,before,optimization:copy.optimization,comparison,warnings:copy.warnings};
+      setCandidate(copy.bytes);$('optimization-result').textContent=JSON.stringify(report.optimized,null,2);
+      fileLink('optimized-download',copy.bytes,'BX-copia-verificada.mcworld','application/zip');
+      status(profile==='lossless'?'Cópia sem alterações no conteúdo (índice conferido). Diagnóstico disponível; não implica ganho de FPS.':'Simulação ajustada se necessário; índice dos demais arquivos preservado. Teste no jogo.');
+      return;
+    }
+    if(largeMap(file,index))throw Error('Para mapas grandes use Preservação integral ou Apenas simulação.');
+    const input=await file.arrayBuffer(),before=await Bridge.inspectMap(input),copy=await Bridge.prepareCopy(input,{performanceProfile:profile,optimizeTextures:profile==='original',resizeTexture:resizeMapPNG},message=>status(message));
     const after=await Bridge.inspectMap(await copy.bytes.arrayBuffer()),comparison=Bridge.comparePerformance(before.performance,after.performance);
     report.optimized={profile,comparison,textures:copy.textures,warnings:copy.warnings};setCandidate(copy.bytes);$('optimization-result').textContent=JSON.stringify(report.optimized,null,2);
     fileLink('optimized-download',copy.bytes,'BX-otimizado.mcworld','application/zip');status('Cópia otimizada preparada e verificada. '+(copy.textures?.changes?.length||0)+' PNGs reduzidos. Compare no jogo; não é medição de FPS.');
@@ -437,7 +453,7 @@ async function importOne(input,name,fromBackup=false,mapIndex=null,modelOverride
   const removePacks=removeWorldPacks()&&!fromBackup&&!prepared;
   const isolateLegacySky=!!$('isolate-sky')?.checked&&!fromBackup&&!prepared&&!removePacks;
   const profile=fromBackup||prepared?'original':($('performance-profile').value||'original');
-  if(mapIndex&&(isolateLegacySky||profile!=='original'))throw Error('Para mapas grandes, use o perfil Original. Você ainda pode remover todos os packs.');
+  if(mapIndex&&(isolateLegacySky||!['original','simulation-only'].includes(profile)))throw Error('Para mapas grandes, use Original ou Apenas simulação. Alterações de packs exigem uma cópia separada.');
   if(mapIndex&&report.console?.inputLimit!==Bridge.limits.savePayload)throw Error('Atualize o PKG Legacy para importar mapas grandes.');
   const chunkBytes=$('transfer-mode').value==='legacy'?0:(report.console?.chunkBytes||0);
   const turbo=$('transfer-mode').value==='turbo'&&!!chunkBytes;
@@ -474,7 +490,7 @@ async function connectConsole(token,usingSaved=false){
   try{
     client=new BXClient(token,{onProgress:progress});
     const info=await client.request('info');
-    if(![report.version,'5.0.2-candidate','5.0.1-candidate','5.0.0-candidate','4.1.4-candidate','4.1.3-candidate','4.1.2-candidate','4.1.1-candidate','4.1.0-candidate','4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
+    if(![report.version,'5.0.3-candidate','5.0.2-candidate','5.0.1-candidate','5.0.0-candidate','4.1.4-candidate','4.1.3-candidate','4.1.2-candidate','4.1.1-candidate','4.1.0-candidate','4.0.1-candidate','4.0.0-candidate','3.5.1'].includes(info.version))throw new Error('Atualize o BX World Bridge no PS4 para conectar.');
     report.console=info;
     if(!info.chunkBytes){$('transfer-mode').value='legacy';if(lastContext?.transport==='chunk'){try{localStorage.setItem('bx-previous-chunk-context',JSON.stringify(lastContext));}catch{}lastContext=null;}}
     $('transfer-mode').disabled=!info.chunkBytes;

@@ -735,7 +735,8 @@ static int bx_connection_screen(const char* ip)
     SetFontAlign(FONT_ALIGN_LEFT);
     SetFontColor(APP_FONT_COLOR | 0xFF,0);
     unsigned frames=0;
-    int result=0, pad_failed=0;
+    int result=0, pad_failed=0, have_progress=0;
+    bx_record progress={0};
     for (;;) {
         int trace=frames<3;
         if(trace) bx_checkpoint("screen_clear");
@@ -760,6 +761,20 @@ static int bx_connection_screen(const char* ip)
         DrawString(110,565,"Importar  |  Editar  |  Otimizar  |  Backups");
         DrawString(110,635,"Abra o endereco no celular na mesma rede.");
         DrawString(110,690,"Mantenha o BX aberto durante as operacoes.");
+        int snap=bx_state_snapshot(&progress);
+        if(snap>=0)have_progress=snap;
+        if(have_progress){
+            unsigned pct=bx_percent(&progress);
+            char line[128],bar[23];
+            bar[0]='[';for(unsigned i=0;i<20;i++)bar[i+1]=i<pct/5?'=':'-';bar[21]=']';bar[22]=0;
+            const char* phase=bx_phase_name(progress.phase);
+            switch(progress.phase){case BX_RECEIVING:phase="Recebendo";break;case BX_VALIDATING:phase="Validando";break;case BX_PREPARING:phase="Preparando";break;case BX_CREATING:phase="Criando save";break;case BX_COPYING:phase="Copiando";break;case BX_VERIFYING:phase="Verificando";break;case BX_FINALIZING:phase="Finalizando";break;case BX_COMPLETE:phase="Concluido";break;case BX_ERROR:phase="Falha";break;case BX_INTERRUPTED:phase="Interrompido";break;}
+            if(progress.phase==BX_ERROR||progress.phase==BX_INTERRUPTED)
+                snprintf(line,sizeof(line),"Importacao: %s - confira o historico",phase);
+            else snprintf(line,sizeof(line),"%s %s %u%%",phase,bar,pct);
+            SetFontColor(0xA9F95BFFu,0);
+            DrawString(110,760,line);
+        }
         SetFontColor(0xE9C66AFFu,0);
         DrawString(110,830,"CIRCULO: encerrar quando ocioso");
         if(trace) bx_checkpoint("screen_present");

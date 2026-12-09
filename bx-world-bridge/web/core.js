@@ -436,6 +436,22 @@ const Bridge = (() => {
     const compatibility={metadata:compareNativeMetadata(wm,sm),database:verifyPreparedDatabase(source,root,files)};
     return {files,reuse,prefix,saveId,compatibility,worldVersion:wv.join('.'),ps4Version:sv.join('.'),name:String(wm.meta.LevelName||'Mundo sem nome'),warnings:[...new Set(warnings)],tables,addons,removedPackEntries,performance};
   }
+  // Read-only, bounded analysis: the archive directory and pack manifests are
+  // inspected without retaining the expanded world or executing pack scripts.
+  async function performanceOverview(source,onProgress=()=>{}){
+    const root=worldRoot(source),entries=comparableEntries(source,root);
+    const meta=levelMeta(await entries.get('level.dat').read()),packs=await auditPacks(source,root);
+    const database={bytes:0,tables:0,journals:0,largestTable:0},resources={bytes:0,images:0,particles:0,animations:0},scripts={activePacks:[],files:0,bytes:0};
+    const scriptPacks=packs.packs.filter(p=>p.enabled&&p.kind==='behavior'&&p.modules.includes('script'));
+    scripts.activePacks=scriptPacks.map(p=>p.name);
+    for(const [path,e] of entries){
+      if(path.startsWith('db/')){database.bytes+=e.size;if(/\.(ldb|sst)$/.test(path)){database.tables++;database.largestTable=Math.max(database.largestTable,e.size);}if(/\.log$/.test(path))database.journals++;}
+      if(path.startsWith('resource_packs/')){resources.bytes+=e.size;if(/\.(png|tga|jpe?g)$/i.test(path))resources.images++;if(/\/particles\/.*\.json$/i.test(path))resources.particles++;if(/\/(animations|animation_controllers)\/.*\.json$/i.test(path))resources.animations++;}
+      if(scriptPacks.some(p=>path.startsWith(p.folder+'/'))&&/\.(js|mjs)$/i.test(path)){scripts.files++;scripts.bytes+=e.size;}
+    }
+    onProgress('Índice e manifestos analisados.');
+    return {name:String(meta.meta.LevelName||'Mundo'),simulationDistance:meta.meta.serverChunkTickRange??null,database,resources,scripts,packWarnings:packs.issues,scope:'Diagnóstico de índice e manifestos; não mede ticks, FPS, entidades ativas ou integridade lógica do LevelDB. Nenhum script executado.'};
+  }
   async function prepareLargeMap(source,options={},template=null){
     const root=worldRoot(source),{world,removedPackEntries}=selectWorldPacks(source,root,options.removePacks);
     const entries=new Map(),files=new Map();
@@ -455,6 +471,19 @@ const Bridge = (() => {
     const manifest=dec.decode(await current.read()).trim();
     if(!/^MANIFEST-\d+$/.test(manifest)||!entries.has('db/'+manifest))fail('O manifesto do banco de dados está ausente.');
     const warnings=['Índice e metadados básicos conferidos. O receptor verifica os dados durante a extração.'];
+    const profile=performanceProfile(options.performanceProfile);
+    const optimization={profile};
+    if(profile!=='original'){
+      // Apply only the bounded metadata transformation here. Pack isolation
+      // and resizing are not silently substituted for a selected profile.
+      if(profile!=='simulation-only')fail('Mapas grandes: escolha Original ou Apenas simulação; alterações de packs exigem uma cópia separada.');
+      const metadata=new Map([['level.dat',await header.read()]]);
+      tuneSimulation(metadata,profile,optimization,warnings);
+      if(optimization.simulationChange){
+        files.set('level.dat',metadata.get('level.dat'));
+        entries.delete('level.dat');
+      }
+    }
     if(removedPackEntries!==null)warnings.push(packRemovalNotice(removedPackEntries));
     let wv=version(wm.meta),sv=null,compatibility=null;
     if(template){
@@ -477,7 +506,7 @@ const Bridge = (() => {
     }
     const bytes=options.verifyOnly?null:zipStore(files,true,null,entries);
     if(template&&bytes.size>LARGE_ZIP)fail('O arquivo preparado excede o limite de envio do PS4.');
-    return {bytes,name,expanded,removedPackEntries,warnings,compatibility,worldVersion:wv.join('.'),ps4Version:sv?.join('.')};
+    return {bytes,name,expanded,removedPackEntries,warnings,compatibility,optimization,worldVersion:wv.join('.'),ps4Version:sv?.join('.')};
   }
   // All transformations are on an independent map copy, not the live save.
   const packUUID=x=>typeof x==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(x);
@@ -1125,6 +1154,6 @@ const Bridge = (() => {
     return bytes;
   }
 
-  return {openMapFile,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
+  return {openMapFile,performanceOverview,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
 })();
 

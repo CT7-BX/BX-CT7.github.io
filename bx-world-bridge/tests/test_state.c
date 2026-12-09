@@ -17,6 +17,7 @@ int main(int argc,char** argv)
 {
     assert(argc==2);const char* root=argv[1];bx_record record;
     assert(bx_state_init(root));
+    assert(bx_state_snapshot(&record)==0);
     assert(bx_id_valid(a)&&!bx_id_valid("../bad")&&!bx_id_valid("0000000000000000000000000000000A"));
     assert(bx_state_begin(a,"BedrockWorldmodel@P1")==1);
     assert(bx_state_begin(a,"BedrockWorldmodel@P1")==2);
@@ -24,6 +25,7 @@ int main(int argc,char** argv)
     assert(bx_state_get(a,&record)&&record.phase==BX_RECEIVING&&bx_percent(&record)==0);
     assert(bx_state_update(BX_RECEIVING,0,100,NULL,NULL));
     bx_state_progress(50);assert(bx_state_get(a,&record)&&record.done==50&&bx_percent(&record)==15);
+    assert(bx_state_snapshot(&record)==1&&record.done==50&&record.phase==BX_RECEIVING);
     assert(bx_state_update(BX_VALIDATING,0,0,NULL,NULL));
     assert(!bx_state_update(BX_RECEIVING,0,0,NULL,NULL)); /* no backwards phases */
     assert(bx_state_update(BX_PREPARING,0,100,NULL,NULL));

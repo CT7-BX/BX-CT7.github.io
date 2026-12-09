@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='bx-startup-') as folder:
                     '-o', str(safe)], check=True)
     subprocess.run([str(safe)], check=True)
     log = data / 'startup-safe.log'
-    expected = '5.0.3-candidate\nsafe_complete\n'
+    expected = '5.1.0-alpha1\nsafe_complete\n'
     assert log.read_text() == expected
     for directory in ('history', 'backups', 'jobs', 'transfers'):
         (data / directory).mkdir()
@@ -106,8 +106,12 @@ with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#define BX_VERSION "5.0.3-candidate"
+#define BX_VERSION "5.1.0-alpha1"
+#include "bx_state.h"
 #define BX_PORT 8087
+static int bx_state_snapshot(bx_record* r){r->phase=BX_COPYING;r->done=10;r->total=20;return 1;}
+static unsigned bx_percent(const bx_record* r){(void)r;return 72;}
+static const char* bx_phase_name(unsigned p){(void)p;return "copying";}
 #define font_adonais_regular 0
 #define FONT_ALIGN_LEFT 0
 #define APP_FONT_COLOR 0xFFFFFF00u
@@ -115,7 +119,7 @@ with tempfile.TemporaryDirectory(prefix='bx-screen-') as folder:
 static void* renderer;
 static char bx_key[33] = "0123456789abcdef0123456789abcdef";
 static const char* stage;
-static int frames, fail_clear, saw_address, saw_code, pad_calls, pad_fail, lock_busy;
+static int frames, fail_clear, saw_address, saw_code, saw_progress, pad_calls, pad_fail, lock_busy;
 static int bx_lock;
 static int pthread_mutex_trylock(int* m){(void)m;return lock_busy;}
 static int pthread_mutex_unlock(int* m){(void)m;return 0;}
@@ -124,7 +128,7 @@ static void SetCurrentFont(int n){(void)n;}
 static void SetFontAlign(int n){(void)n;}
 static void SetFontColor(unsigned int c,unsigned int b){(void)c;(void)b;}
 static void SetFontSize(int x,int y){(void)x;(void)y;}
-static void DrawString(int x,int y,const char* s){(void)x;(void)y;if(!strcmp(s,"http://192.168.1.5:8087"))saw_address=1;if(!strcmp(s,"Codigo: 0123456789abcdef0123456789abcdef"))saw_code=1;}
+static void DrawString(int x,int y,const char* s){(void)x;(void)y;if(!strcmp(s,"http://192.168.1.5:8087"))saw_address=1;if(!strcmp(s,"Codigo: 0123456789abcdef0123456789abcdef"))saw_code=1;if(strstr(s,"Copiando")&&strstr(s,"72%"))saw_progress=1;}
 static int SDL_SetRenderDrawColor(void* r,int a,int b,int c,int d){(void)r;(void)a;(void)b;(void)c;(void)d;return 0;}
 static int SDL_RenderClear(void* r){(void)r;return fail_clear?-1:0;}
 static void SDL_RenderPresent(void* r){(void)r;frames++;}
@@ -138,7 +142,7 @@ int main(void){
     assert(!bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_render_error"));
     fail_clear=0;
     assert(bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_closed"));
-    assert(frames==2 && saw_address && saw_code);
+    assert(frames==2 && saw_address && saw_code && saw_progress);
     frames=0;pad_calls=0;pad_fail=1;
     assert(bx_connection_screen("192.168.1.5") && !strcmp(stage,"screen_closed"));
     assert(frames==2 && pad_calls==2);
@@ -169,6 +173,6 @@ int main(void){
     binary=work/'trace'
     subprocess.run([*flags, f'-DBX_DIAG_ROOT="{data}"', str(native/'bx_startup.c'),str(harness),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
-    assert (data/'startup-legacy.log').read_text()=='5.0.3-candidate\nscreen_running\n'
-    assert (data/'import.log').read_text()=='5.0.3-candidate\nbody_receive\n'
+    assert (data/'startup-legacy.log').read_text()=='5.1.0-alpha1\nscreen_running\n'
+    assert (data/'import.log').read_text()=='5.1.0-alpha1\nbody_receive\n'
 print('Independent import trace persistence passed.')

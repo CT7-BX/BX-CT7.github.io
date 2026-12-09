@@ -15,6 +15,8 @@ int bx_state_init(const char* root);
 /* 1: new durable job, 2: existing job, 0: unavailable or invalid. */
 int bx_state_begin(const char* id, const char* model);
 int bx_state_get(const char* id, bx_record* out);
+/* 1: snapshot; 0: no job; -1: writer busy. Never waits or reads disk. */
+int bx_state_snapshot(bx_record* out);
 int bx_state_update(unsigned phase, uint64_t done, uint64_t total,
                     const char* error, const char* save_id);
 void bx_state_progress(uint64_t bytes);

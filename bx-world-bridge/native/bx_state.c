@@ -116,6 +116,15 @@ int bx_state_get(const char* id,bx_record* out)
     pthread_mutex_unlock(&state_lock);
     return ok;
 }
+int bx_state_snapshot(bx_record* out)
+{
+    if(!out)return 0;
+    if(pthread_mutex_trylock(&state_lock)!=0)return -1;
+    int ok=have_active;
+    if(ok)*out=active;
+    pthread_mutex_unlock(&state_lock);
+    return ok;
+}
 int bx_state_update(unsigned phase,uint64_t done,uint64_t total,const char* error,const char* save_id)
 {
     if(phase<BX_RECEIVING||phase>BX_INTERRUPTED) return 0;
