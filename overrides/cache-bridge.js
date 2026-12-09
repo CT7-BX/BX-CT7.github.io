@@ -17,8 +17,29 @@
         var name = '', message = '';
         try { name = error && error.name ? String(error.name) : 'Error'; } catch (ignore) { name = 'Error'; }
         try { message = error && error.message ? String(error.message) : ''; } catch (ignore) { message = ''; }
-        message = message.replace(/[\r\n\t]+/g, ' ').slice(0, 120);
+        message = message.replace(/[\\r\\n\\t]+/g, ' ').slice(0, 120);
         return name + (message ? ': ' + message : '');
+    }
+    function describeCacheEvent(event) {
+        var details = [], message = '', resource = '';
+        try { message = event && event.message ? String(event.message) : ''; } catch (ignore) {}
+        message = message.replace(/[\\r\\n\\t]+/g, ' ').slice(0, 100);
+        if (message) details.push(message);
+        try { if (event && typeof event.status === 'number' && event.status > 0) details.push('HTTP ' + event.status); } catch (ignore) {}
+        try {
+            resource = event && event.url ? String(event.url) : '';
+            if (resource) {
+                var scheme = resource.indexOf('://');
+                if (scheme >= 0) {
+                    var slash = resource.indexOf('/', scheme + 3);
+                    resource = slash >= 0 ? resource.substring(slash) : '/';
+                }
+                resource = resource.split('?')[0].split('#')[0].slice(0, 100);
+                details.push('Recurso: ' + resource);
+            }
+        } catch (ignore) {}
+        details.push('Estado AppCache: ' + cache.status);
+        return details.join(' | ');
     }
     function swap() {
         if (terminal || swapping) return;
@@ -48,12 +69,14 @@
     cache.addEventListener('cached', function () { complete('CACHE_COMPLETE'); }, false);
     cache.addEventListener('noupdate', function () { complete('CACHE_EXISTS'); }, false);
     cache.addEventListener('updateready', swap, false);
-    cache.addEventListener('obsolete', function () { fail('O manifesto de cache não está mais disponível.'); }, false);
-    cache.addEventListener('error', function () { fail('O navegador não conseguiu concluir a atualização. O cache anterior não foi confirmado como atualizado.'); }, false);
+    cache.addEventListener('obsolete', function () { fail('O manifesto de cache não está mais disponível. Estado AppCache: ' + cache.status + '.'); }, false);
+    cache.addEventListener('error', function (event) {
+        fail('O navegador não conseguiu concluir a atualização do cache. ' + describeCacheEvent(event));
+    }, false);
     window.addEventListener('pagehide', function () { terminal = true; }, false);
     // Catch an event that occurred before this script installed its listeners.
     if (cache.status === 4) swap();
-    else if (cache.status === 5) fail('O cache foi marcado como obsoleto pelo navegador.');
+    else if (cache.status === 5) fail('O cache foi marcado como obsoleto pelo navegador. Estado AppCache: ' + cache.status + '.');
     else if (cache.status === 1) {
         try { cache.update(); } catch (error) { fail('Não foi possível iniciar a conferência do manifesto: ' + describeError(error)); }
     }
