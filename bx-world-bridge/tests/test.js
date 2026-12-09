@@ -242,6 +242,10 @@ async function runBridgeTests(api, fs, folder) {
   const editedWorld=await api.writePlayerCopy(source,'~local_player',2,{level:45});const reread=await api.scanCurrent(await editedWorld.bytes.arrayBuffer());
   check(reread.players[0].summary.level===45&&reread.players[0].sequence===3,'World writeback via WAL copy and re-read');
   check((await api.scanCurrent(source)).players[0].summary.level===12,'Original map unchanged');
+  const identical=await api.compareLogicalDatabases(source,source);
+  check(identical.equivalent&&identical.sourceKeys>0,'Logical DB equivalence includes live keys');
+  const changedLogical=await api.compareLogicalDatabases(source,await editedWorld.bytes.arrayBuffer());
+  check(!changedLogical.equivalent&&changedLogical.changed===1&&!changedLogical.added&&!changedLogical.missing,'Logical DB comparison detects changed value');
   await rejects(()=>api.writePlayerCopy(source,'~local_player',1,{level:50}),'Registro atual');
   const broken=new Map(dbMap);broken.delete('db/000009.ldb');await rejects(()=>api.scanCurrent(api.zipStore(broken)),'Tabela ativa ausente');
   const long=new Uint8Array(70000);long.fill(42);const journal=api.appendJournal(new Uint8Array(0),long);const reconstructed=[...api.journalRecords(journal)];check(reconstructed.length===1&&reconstructed[0].length===long.length&&reconstructed[0].every(x=>x===42),'Fragmented WAL round trip');

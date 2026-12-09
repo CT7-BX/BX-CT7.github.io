@@ -723,6 +723,32 @@ unlock:
 }
 /* Connection screen: bounded redraw rate, checked input and durable
  * checkpoints for the first three cycles. No runtime secrets in logs. */
+/* One local backup task, serialized with HTTP save operations. */
+typedef struct {char model[32];char id[33];int status;} bx_native_task;
+static void* bx_native_backup(void* arg)
+{
+    bx_native_task* task=arg;int status=-1;
+    if(pthread_mutex_trylock(&bx_lock)==0){
+        save_entry_t* model=model_by_id(task->model);
+        status=model&&random_hex(task->id,16)&&create_backup(model,task->id)?1:-1;
+        pthread_mutex_unlock(&bx_lock);
+    }else status=-2;
+    __atomic_store_n(&task->status,status,__ATOMIC_RELEASE);return NULL;
+}
+static int bx_native_world(size_t* selected,int delta,char* name,size_t cap,char* id,size_t idcap,size_t* count)
+{
+    if(pthread_mutex_trylock(&bx_lock)!=0)return 0;
+    *count=bx_count;
+    if(bx_count){
+        if(*selected>=bx_count)*selected=0;
+        if(delta>0)*selected=(*selected+1)%bx_count;
+        else if(delta<0)*selected=(*selected+bx_count-1)%bx_count;
+        save_entry_t* m=bx_models[*selected];
+        snprintf(name,cap,"%.80s",m->name?m->name:"Mundo sem nome");
+        snprintf(id,idcap,"%s",m->dir_name);
+    }else{name[0]=0;id[0]=0;*selected=0;}
+    pthread_mutex_unlock(&bx_lock);return 1;
+}
 static int bx_connection_screen(const char* ip)
 {
     bx_checkpoint("screen_enter");
@@ -737,6 +763,8 @@ static int bx_connection_screen(const char* ip)
     unsigned frames=0;
     int result=0, pad_failed=0, have_progress=0;
     bx_record progress={0};
+    size_t selected=0,count=0;int menu=0,delta=0,worker_live=0;pthread_t worker;
+    bx_native_task task={0};char world[96]={0},model[32]={0},notice[96]="X: criar backup seguro";
     for (;;) {
         int trace=frames<3;
         if(trace) bx_checkpoint("screen_clear");
@@ -746,21 +774,29 @@ static int bx_connection_screen(const char* ip)
             break;
         }
         if(trace) bx_checkpoint("screen_text");
+        if(worker_live&&__atomic_load_n(&task.status,__ATOMIC_ACQUIRE)!=0){pthread_join(worker,NULL);worker_live=0;snprintf(notice,sizeof(notice),"%s",task.status==1?"Backup criado com sucesso":task.status==-2?"Console ocupado; tente novamente":"Falha no backup; original preservado");}
+        if(menu&&!worker_live&&bx_native_world(&selected,delta,world,sizeof(world),model,sizeof(model),&count))delta=0;
         SetFontColor(0xA9F95BFFu,0);
         SetFontSize(92,78);
-        DrawString(110,70,"BX WORLD BRIDGE");
+        DrawString(110,70+((frames<3)?(int)(3-frames)*6:0),"BX WORLD BRIDGE");
         SetFontColor(0x59E3E8FFu,0);
         SetFontSize(40,34);
         DrawString(112,175,"NATIVE PERFORMANCE  |  " BX_VERSION);
         SetFontColor(APP_FONT_COLOR | 0xFF,0);
         SetFontSize(48,42);
-        DrawString(110,270,"Central de mundos  /  Conexao local");
-        DrawString(110,355,address);
-        DrawString(110,445,code);
-        SetFontSize(36,32);
-        DrawString(110,565,"Importar  |  Editar  |  Otimizar  |  Backups");
-        DrawString(110,635,"Abra o endereco no celular na mesma rede.");
-        DrawString(110,690,"Mantenha o BX aberto durante as operacoes.");
+        if(!menu){
+            DrawString(110,270,"01  Conexao local");DrawString(110,355,address);DrawString(110,445,code);
+            SetFontSize(36,32);DrawString(110,565,"QUADRADO: mundos e backups");
+            DrawString(110,635,"Abra o endereco no celular na mesma rede.");
+            DrawString(110,690,"Mantenha o BX aberto durante as operacoes.");
+        }else{
+            char position[80];snprintf(position,sizeof(position),"02  Mundos instalados  |  %u/%u",(unsigned)(count?selected+1:0),(unsigned)count);
+            DrawString(110,270,position);DrawString(110,355,count?world:"Nenhum mundo reconhecido");
+            SetFontSize(36,32);DrawString(110,445,count?model:"");
+            DrawString(110,565,"CIMA / BAIXO: selecionar   QUADRADO: conexao");
+            DrawString(110,635,worker_live?"Criando backup... aguarde":notice);
+            DrawString(110,690,"Edicao avancada e importacao: central web");
+        }
         int snap=bx_state_snapshot(&progress);
         if(snap>=0)have_progress=snap;
         if(have_progress){
@@ -783,7 +819,17 @@ static int bx_connection_screen(const char* ip)
         int pad_status=orbisPadUpdate();
         if(pad_status==0){
             if(trace) bx_checkpoint("screen_pad_button");
-            if(frames && orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)){
+            if(orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_SQUARE))menu=!menu;
+            if(menu&&!worker_live){
+                if(orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_UP))delta=-1;
+                if(orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_DOWN))delta=1;
+                if(model[0]&&!delta&&orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_CROSS)){
+                    memset(&task,0,sizeof(task));snprintf(task.model,sizeof(task.model),"%s",model);
+                    if(!pthread_create(&worker,NULL,bx_native_backup,&task))worker_live=1;
+                    else snprintf(notice,sizeof(notice),"Falha ao iniciar backup");
+                }
+            }
+            if(frames && !worker_live && orbisPadGetButtonPressed(ORBIS_PAD_BUTTON_CIRCLE)){
                 /* Do not intentionally interrupt an active import/backup. */
                 if(pthread_mutex_trylock(&bx_lock)==0){
                     pthread_mutex_unlock(&bx_lock);
@@ -802,6 +848,7 @@ static int bx_connection_screen(const char* ip)
             if(frames==3)bx_checkpoint("screen_running");
         }
     }
+    if(worker_live)pthread_join(worker,NULL);
     memset(code,0,sizeof(code));
     if(result)bx_checkpoint("screen_closed");
     return result;

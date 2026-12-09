@@ -1,7 +1,7 @@
 {
-  "version": "5.1.0-alpha1",
+  "version": "5.1.0-alpha2",
   "base": "0.6.0 native receiver + 3.5.0 browser editor",
-  "build": "Experimental branch, CI and physical validation pending",
+  "build": "CI pending",
   "ps4_execution": "4.1.3 initialization and template read confirmed by user; import crashes before progress; 5.0.3 physical test pending",
   "implemented": [
     "bounded safe boot under separate title ID",
@@ -35,7 +35,12 @@
     "bounded archive performance overview",
     "streamed simulation-only metadata tuning",
     "lossless archive index comparison",
-    "nonblocking native import progress snapshot"
+    "nonblocking native import progress snapshot",
+    "bounded exact live database comparison",
+    "direct region analysis",
+    "active asset budgets",
+    "native world list and read-only backup worker",
+    "2048px geometric icon and lightweight title transition"
   ],
   "pending": [
     "native free storage query",
@@ -51,7 +56,11 @@
     "full animated splash and controller-operated tool dashboard",
     "Bedrock-compatible logical LevelDB compaction, verified on copies",
     "measured performance improvement versus native/Realms samples",
-    "native menu, icon and splash"
+    "native menu, icon and splash",
+    "physical validation of native backup and controller navigation",
+    "actual compaction integration",
+    "complete native editing",
+    "measured FPS and interaction latency"
   ],
   "limits": {
     "inputMiB": 256,

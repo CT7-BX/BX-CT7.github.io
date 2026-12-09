@@ -441,16 +441,21 @@ const Bridge = (() => {
   async function performanceOverview(source,onProgress=()=>{}){
     const root=worldRoot(source),entries=comparableEntries(source,root);
     const meta=levelMeta(await entries.get('level.dat').read()),packs=await auditPacks(source,root);
-    const database={bytes:0,tables:0,journals:0,largestTable:0},resources={bytes:0,images:0,particles:0,animations:0},scripts={activePacks:[],files:0,bytes:0};
+    const database={bytes:0,tables:0,journals:0,largestTable:0},resources={bytes:0,images:0,particles:0,animations:0},scripts={activePacks:[],files:0,bytes:0},assetBudgets={largestImageBytes:0,geometryFiles:0,activeResourceBytes:0};
     const scriptPacks=packs.packs.filter(p=>p.enabled&&p.kind==='behavior'&&p.modules.includes('script'));
     scripts.activePacks=scriptPacks.map(p=>p.name);
     for(const [path,e] of entries){
       if(path.startsWith('db/')){database.bytes+=e.size;if(/\.(ldb|sst)$/.test(path)){database.tables++;database.largestTable=Math.max(database.largestTable,e.size);}if(/\.log$/.test(path))database.journals++;}
       if(path.startsWith('resource_packs/')){resources.bytes+=e.size;if(/\.(png|tga|jpe?g)$/i.test(path))resources.images++;if(/\/particles\/.*\.json$/i.test(path))resources.particles++;if(/\/(animations|animation_controllers)\/.*\.json$/i.test(path))resources.animations++;}
+      if(packs.packs.some(p=>p.enabled&&p.kind==='resource'&&path.startsWith(p.folder+'/'))){
+        assetBudgets.activeResourceBytes+=e.size;
+        if(/\.(png|tga|jpe?g)$/i.test(path))assetBudgets.largestImageBytes=Math.max(assetBudgets.largestImageBytes,e.size);
+        if(/\/models\/.*\.json$/i.test(path))assetBudgets.geometryFiles++;
+      }
       if(scriptPacks.some(p=>path.startsWith(p.folder+'/'))&&/\.(js|mjs)$/i.test(path)){scripts.files++;scripts.bytes+=e.size;}
     }
     onProgress('Índice e manifestos analisados.');
-    return {name:String(meta.meta.LevelName||'Mundo'),simulationDistance:meta.meta.serverChunkTickRange??null,database,resources,scripts,packWarnings:packs.issues,scope:'Diagnóstico de índice e manifestos; não mede ticks, FPS, entidades ativas ou integridade lógica do LevelDB. Nenhum script executado.'};
+    return {name:String(meta.meta.LevelName||'Mundo'),simulationDistance:meta.meta.serverChunkTickRange??null,database,resources,scripts,assetBudgets,packWarnings:packs.issues,scope:'Diagnóstico de índice e manifestos; não mede ticks, FPS, entidades ativas ou integridade lógica do LevelDB. Nenhum script executado.'};
   }
   async function prepareLargeMap(source,options={},template=null){
     const root=worldRoot(source),{world,removedPackEntries}=selectWorldPacks(source,root,options.removePacks);
@@ -915,7 +920,7 @@ const Bridge = (() => {
       try{for await(const rec of tableRecords(await e.read(),budget)){
         if(++records>1500000){limited=true;break;}const k=rec.key;const head=new TextDecoder().decode(k.subarray(0,Math.min(k.length,80)));
         if(head==='~local_player'||head.startsWith('player_')||head.startsWith('legacy_console_player_'))add(players,head,rec,64);
-        else if(k.length===19&&head.startsWith('actorprefix'))add(entities,hexKey(k),rec,256);
+        else if(k.length===19&&head.startsWith('actorprefix'))add(entities,hexKey(k),rec,8192);
         else if((k.length===10||k.length===14)&&k[k.length-2]===47){const d=view(k),x=d.getInt32(0,true),z=d.getInt32(4,true),dim=k.length===14?d.getInt32(8,true):0;if(Math.abs(x)<=1875000&&Math.abs(z)<=1875000&&dim>=0&&dim<=1024)add(chunks,[dim,x,z,k[k.length-1]].join(','),rec,100000,false);}
       }}catch(err){if(warnings.length<30)warnings.push(path.slice(root.length)+': '+err.message);limited=true;}
       if(tables%8===0)onProgress('Lendo tabelas LevelDB: '+tables+' / '+files.length+'…');
@@ -986,7 +991,7 @@ const Bridge = (() => {
     return {state,tables,logs};
   }
   async function scanCurrent(input,onProgress=()=>{},onlyKey=null){
-    const zip=openZip(input),root=worldRoot(zip),db=await resolveDatabase(zip,root),budget={bytes:256*1048576,blocks:50000};
+    const zip=input?.entries instanceof Map?input:openZip(input),root=worldRoot(zip),db=await resolveDatabase(zip,root),budget={bytes:256*1048576,blocks:50000};
     const players=new Map(),entities=new Map(),chunks=new Map();let records=0,maxSeq=db.state.last,retained=0,tables=0,walBytes=0,limited=false;
     const target=onlyKey===null?null:enc.encode(onlyKey);
     function add(map,id,r,limit,keep=true){
@@ -1000,7 +1005,7 @@ const Bridge = (() => {
       const k=r.key;if(target){if(k.length===target.length&&target.every((v,i)=>v===k[i]))add(players,onlyKey,r,1);return;}
       const head=new TextDecoder().decode(k.subarray(0,Math.min(k.length,80)));
       if(head==='~local_player'||head.startsWith('player_')||head.startsWith('legacy_console_player_'))add(players,head,r,64);
-      else if(k.length===19&&head.startsWith('actorprefix'))add(entities,hexKey(k),r,256);
+      else if(k.length===19&&head.startsWith('actorprefix'))add(entities,hexKey(k),r,8192);
       else if((k.length===10||k.length===14)&&k[k.length-2]===47){const d=view(k),x=d.getInt32(0,true),z=d.getInt32(4,true),dim=k.length===14?d.getInt32(8,true):0;if(Math.abs(x)<=1875000&&Math.abs(z)<=1875000&&dim>=0&&dim<=1024)add(chunks,[dim,x,z,k[k.length-1]].join(','),r,100000,false);}
     }
     if(db.tables.length>512||db.logs.length>128)fail('Banco acima do limite de análise.');
@@ -1009,6 +1014,35 @@ const Bridge = (() => {
     const warnings=[];const visible=(map)=>[...map].filter(([,r])=>r.type===1&&r.raw).flatMap(([id,r])=>{try{return [{id,sequence:r.seq,summary:playerSummary(r.raw),raw:r.raw}];}catch(e){warnings.push(id+': '+e.message);return [];}});
     const coverage=new Map();for(const [key,r] of chunks)if(r.type===1){const [dim,x,z]=key.split(',').map(Number),id=[dim,x,z].join(',');coverage.set(id,{dim,x,z});}
     return {players:visible(players),entities:visible(entities),chunks:[...coverage.values()],tables,records,limited,warnings,maxSeq,db,zip,root,targetRecord:onlyKey!==null?players.get(onlyKey)||null:null,scope:'Tabelas ativas e WAL reconciliados por sequência, formato clássico reconhecido. Visualização de cobertura, não terreno.'};
+  }
+  // Bounded comparison of exact live values, not a compactor.
+  async function logicalDatabase(source,onProgress=()=>{}){
+    const zip=source?.entries instanceof Map?source:openZip(source),root=worldRoot(zip),db=await resolveDatabase(zip,root),budget={bytes:192*1048576,blocks:50000},records=new Map();
+    let seen=0,retained=0,walBytes=0;
+    function consume(r){
+      if(++seen>1000000||r.key.length>65536)fail('Limite da comparação lógica atingido.');
+      const id=hexKey(r.key),old=records.get(id);
+      if(old&&old.seq>r.seq)return;
+      if(old&&old.seq===r.seq){if(old.type!==r.type||(r.type===1&&(old.value.length!==r.value.length||!old.value.every((b,i)=>b===r.value[i]))))fail('Conflito de sequência no banco.');return;}
+      const next=retained-(old?.value.length||0)+(r.type===1?r.value.length:0)+(old?0:id.length*2+128);
+      if(next>48*1048576||(!old&&records.size>=100000))fail('Banco acima do orçamento de memória; nenhuma alteração autorizada.');
+      retained=next;records.set(id,{seq:r.seq,type:r.type,value:r.type===1?new Uint8Array(r.value):new Uint8Array(0)});
+    }
+    if(db.tables.length>512||db.logs.length>128)fail('Banco acima do limite da comparação.');
+    if(db.state.log&&!db.logs.some(l=>l.number===db.state.log))fail('WAL ativo ausente.');
+    if(db.state.previous&&!db.logs.some(l=>l.number===db.state.previous))fail('WAL anterior ausente.');
+    let n=0;
+    for(const {e} of db.tables){if(e.size>64*1048576)fail('Tabela acima do orçamento.');for await(const r of tableRecords(await e.read(),budget))consume(r);if(++n%8===0)onProgress('Tabelas '+n+'/'+db.tables.length);}
+    for(const {e} of db.logs){if((walBytes+=e.size)>64*1048576)fail('WAL acima do orçamento.');for(const b of journalRecords(await e.read()))for(const r of batchRecords(b))consume(r);}
+    for(const [id,r] of records)if(r.type===0)records.delete(id);
+    return {records,tables:db.tables.length};
+  }
+  async function compareLogicalDatabases(before,after,onProgress=()=>{}){
+    const a=await logicalDatabase(before,onProgress),b=await logicalDatabase(after,onProgress);
+    let changed=0,missing=0,added=0;
+    for(const [id,x] of a.records){const y=b.records.get(id);if(!y)missing++;else if(x.value.length!==y.value.length||!x.value.every((v,i)=>v===y.value[i]))changed++;}
+    for(const id of b.records.keys())if(!a.records.has(id))added++;
+    return {equivalent:!changed&&!missing&&!added,sourceKeys:a.records.size,candidateKeys:b.records.size,changed,missing,added,sourceTables:a.tables,candidateTables:b.tables,scope:'Comparação exata de valores vivos no formato reconhecido e dentro dos limites; não certifica o jogo nem compacta.'};
   }
   function appendJournal(old,record){
     const parts=[old];let offset=old.length,p=0,first=true;
@@ -1154,6 +1188,6 @@ const Bridge = (() => {
     return bytes;
   }
 
-  return {openMapFile,performanceOverview,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
+  return {openMapFile,compareLogicalDatabases,performanceOverview,compareNativeMetadata,compareWorldArchives,verifyPreparedDatabase,prepareLargeMap,repackCopy,validateStructure,importStructureCopy,upgradeResourcePack,repairTextureCase,differentialBackup,restoreDifferential,optimizeItemTextures,regionSummary,comparePerformance,savedStructures,itemCatalog,plainInventory,inventoryDonor,insertPlainItems,journalRecords,manifestState,batchRecords,appendJournal,oneBatch,scanCurrent,writePlayerCopy,parsePlayerNBT,playerSummary,editPlayerRecord,tableRecords,inspectLevelRecords,chunkGrid,crc32,archiveFingerprint,crc32c,checkTable,textureResizePlan,pathOK,openZip,zipStore,parseSFO,levelMeta,auditPacks,inspectMap,inspectRecovery,advancedAudit,worldSearch,reorderResource,inspect,prepareCopy,packageSave,exportWorld,limits:{input:FILE_LIMIT,expanded:LIMIT,largeInput:LARGE_INPUT,largeExpanded:LARGE_EXPANDED,savePayload:SAVE_PAYLOAD}};
 })();
 

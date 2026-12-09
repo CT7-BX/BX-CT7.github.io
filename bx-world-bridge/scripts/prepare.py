@@ -34,21 +34,29 @@ if sys.argv[2:] == ['--safe']:
     sys.exit()
 if sys.argv[2:]:
     raise SystemExit('Usage: prepare.py APOLLO_CHECKOUT [--safe]')
-# Resize the approved BX artwork to the exact upstream package asset dimensions.
-from PIL import Image, ImageOps, ImageFilter
-artwork=root/'assets/bx-icon.jpg'
-with Image.open(artwork) as source:
-    source=source.convert('RGB')
-    for name in ('icon0.png','icon0_4k.png'):
-        dest=apollo/'sce_sys'/name
-        with Image.open(dest) as old:
-            size=old.size
-        resized=ImageOps.fit(source,size,method=getattr(Image, "Resampling", Image).LANCZOS)
-        if size[0]>source.width or size[1]>source.height:
-            resized=resized.filter(ImageFilter.UnsharpMask(radius=1.0,percent=80,threshold=3))
-        resized.save(dest,format='PNG',optimize=True)
-        print(f'BX artwork {source.size} -> {size}; {name}')
-logo=base64.b64encode(artwork.read_bytes()).decode('ascii')
+# Generate a crisp geometric mark at full resolution, not an enlarged JPEG.
+from PIL import Image, ImageDraw
+import io
+art=Image.new('RGB',(2048,2048),'#091614')
+draw=ImageDraw.Draw(art)
+draw.rounded_rectangle((128,128,1920,1920),radius=300,fill='#142c26',outline='#31594a',width=24)
+draw.polygon([(1024,220),(1690,604),(1690,1375),(1024,1760),(358,1375),(358,604)],fill='#0c211d',outline='#65b87b')
+draw.polygon([(1024,220),(1690,604),(1024,988),(358,604)],fill='#32644d')
+draw.polygon([(358,604),(1024,988),(1024,1760),(358,1375)],fill='#203d32')
+draw.polygon([(1024,988),(1690,604),(1690,1375),(1024,1760)],fill='#142e27')
+draw.polygon([(525,780),(820,780),(945,900),(945,1010),(870,1080),(965,1170),(965,1350),(845,1470),(525,1470)],fill='#bbff79')
+draw.rectangle((650,905,805,1020),fill='#203d32')
+draw.rectangle((650,1150,825,1340),fill='#203d32')
+draw.polygon([(1055,780),(1205,780),(1330,1010),(1455,780),(1605,780),(1410,1120),(1610,1470),(1450,1470),(1330,1230),(1200,1470),(1045,1470),(1250,1120)],fill='#bbff79')
+for name in ('icon0.png','icon0_4k.png'):
+    dest=apollo/'sce_sys'/name
+    with Image.open(dest) as old:
+        size=old.size
+    art.resize(size,getattr(Image,'Resampling',Image).LANCZOS).save(dest,format='PNG',optimize=True)
+    print(f'BX geometric artwork 2048x2048 -> {size}; {name}')
+preview=io.BytesIO()
+art.resize((256,256),getattr(Image,'Resampling',Image).LANCZOS).save(preview,format='PNG',optimize=True)
+logo=base64.b64encode(preview.getvalue()).decode('ascii')
 core=(root/'web/core.js').read_text()
 page=(root/'web/index.html').read_text().replace('__BX_ICON_DATA__',logo).replace('/* CORE_PLACEHOLDER */',core).replace('/* CLIENT_PLACEHOLDER */',(root/'web/client.js').read_text()).replace('/* UI_PLACEHOLDER */',(root/'web/ui.js').read_text()).encode()
 (apollo/'BX-World-Bridge-editor.html').write_bytes(page)
@@ -133,7 +141,7 @@ s=replace_once(s,'\tinitPad();','\tif (!initPad()) { bx_checkpoint("pad_init_err
 
 p.write_text(s)
 p=apollo/'Makefile';s=p.read_text().replace('TITLE       := Apollo Save Tool','TITLE       := BX World Bridge').replace('APOL00004','BXWB00001').replace('APOLLO0000000PS4','BXWORLDBRIDGE001')
-s,n=re.subn(r'(?m)^VERSION[ \t]*:=[ \t]*[^\r\n]+$', 'VERSION     := 05.10', s)
+s,n=re.subn(r'(?m)^VERSION[ \t]*:=[ \t]*[^\r\n]+$', 'VERSION     := 05.11', s)
 assert n==1, 'Expected exactly one VERSION declaration'
 p.write_text(s)
 (apollo/'sce_sys/param.sfo').unlink(missing_ok=True)
