@@ -47,3 +47,18 @@ test('keeps successful swap behavior and requests a reload', () => {
   assert.equal(result.reloads, 1);
   assert.equal(result.messages[0].data.type, 'CACHE_CHECKING');
 });
+
+test('reports AppCache download error details instead of claiming success', () => {
+  const result = runBridge({status: 3});
+  result.listeners.error({
+    message: 'Resource could not be downloaded',
+    status: 404,
+    url: 'https://ct7-bx.github.io/BX-CT7.github.io/includes/js/cache.js?bxv=abc123'
+  });
+  assert.equal(result.messages.length, 1);
+  assert.equal(result.messages[0].data.type, 'CACHE_ERROR');
+  assert.match(result.messages[0].data.reason, /Resource could not be downloaded/);
+  assert.match(result.messages[0].data.reason, /HTTP 404/);
+  assert.match(result.messages[0].data.reason, /includes\/js\/cache\.js/);
+  assert.match(result.messages[0].data.reason, /Estado AppCache: 3/);
+});
