@@ -21,7 +21,14 @@ function makePage() {
   const document = {
     readyState: 'complete', visibilityState: 'visible',
     querySelector(selector) { return selector === 'main.main' ? main : null; },
-    getElementById(id) {\n      function find(parent) {\n        if (parent.id === id) return parent;\n        for (const child of parent.children) { const match = find(child); if (match) return match; }\n        return null;\n      }\n      return find(main);\n    },
+    getElementById(id) {
+      function find(parent) {
+        if (parent.id === id) return parent;
+        for (const child of parent.children) { const match = find(child); if (match) return match; }
+        return null;
+      }
+      return find(main);
+    },
     createElement: node,
     addEventListener(name, callback) { documentEvents[name] = callback; },
   };
