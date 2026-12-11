@@ -13,5 +13,6 @@ typedef struct {
 
 void bx_collect_diagnostics(const char *user_agent, bx_diagnostic_report *out);
 void bx_format_diagnostics(const bx_diagnostic_report *report, char *buffer, size_t size);
+void bx_format_diagnostics_json(const bx_diagnostic_report *report, char *buffer, size_t size);
 
 #endif
