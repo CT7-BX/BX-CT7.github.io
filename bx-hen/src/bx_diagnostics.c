@@ -37,3 +37,27 @@ void bx_format_diagnostics(const bx_diagnostic_report *report, char *buffer, siz
             f->matches_target ? "corresponde" : "nao corresponde");
     }
 }
+
+void bx_format_diagnostics_json(const bx_diagnostic_report *report, char *buffer, size_t size) {
+    const bx_firmware_info *f;
+    if (!buffer || size == 0u) return;
+    buffer[0] = '\0';
+    if (!report) return;
+    f = &report->firmware;
+    snprintf(buffer, size,
+        "{\"projectVersion\":\"%s\","
+        "\"platform\":\"%s\","
+        "\"firmwareDetected\":%s,"
+        "\"firmwareMajor\":%u,"
+        "\"firmwareMinor\":%u,"
+        "\"targetVersion\":\"13.53\","
+        "\"targetVersionMatch\":%s,"
+        "\"classification\":\"diagnostic-only\","
+        "\"jailbreakSupported\":false}\n",
+        report->project_version,
+        f->is_ps4 ? "PS4" : "unknown",
+        f->detected ? "true" : "false",
+        f->detected ? f->major : 0u,
+        f->detected ? f->minor : 0u,
+        f->matches_target ? "true" : "false");
+}
