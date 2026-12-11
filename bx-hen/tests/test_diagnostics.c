@@ -34,10 +34,23 @@ int main(void) {
     check("PlayStation 4", false, false);
     assert(!bx_parse_ps4_firmware("PlayStation 4 13.53", NULL));
     assert(!bx_parse_ps4_firmware(NULL, &f));
+
     bx_collect_diagnostics("PlayStation 4 13.53", &report);
     bx_format_diagnostics(&report, text, sizeof(text));
     assert(strstr(text, "13.53") != NULL);
     assert(strstr(text, "nenhum jailbreak") != NULL);
+
+    bx_format_diagnostics_json(&report, text, sizeof(text));
+    assert(strstr(text, "\"firmwareDetected\":true") != NULL);
+    assert(strstr(text, "\"targetVersionMatch\":true") != NULL);
+    assert(strstr(text, "\"classification\":\"diagnostic-only\"") != NULL);
+    assert(strstr(text, "\"jailbreakSupported\":false") != NULL);
+
+    bx_collect_diagnostics("PlayStation 4", &report);
+    bx_format_diagnostics_json(&report, text, sizeof(text));
+    assert(strstr(text, "\"firmwareDetected\":false") != NULL);
+    assert(strstr(text, "\"targetVersionMatch\":false") != NULL);
+
     puts("BX-HEN diagnostics tests: OK");
     return 0;
 }
