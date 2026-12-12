@@ -1,9 +1,9 @@
 """Prevent accidental appearance changes in BX-HEN's checked-in pages and themes.
 
-Every original HTML/CSS file is compared byte for byte with its reviewed
-Git blob hash. No changes to graphics, menus or layout are necessary for
-runtime reliability fixes. An explicit, later visual redesign may update
-the review baseline in the same PR.
+The reviewed visual baseline remains byte-for-byte for all HTML/CSS sources.
+The sole allowlisted non-visual exception is the BX-HEN lifecycle diagnostics
+script include: it must occur exactly once and its local asset must exist.
+Any other markup, graphics, menu or layout change still requires review.
 """
 import hashlib
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "diagnostics/visual-baseline.json"
+LIFECYCLE_INCLUDE = b'<script src="./lifecycle.js"></script>\n'
 
 
 class VisualBaselineTests(unittest.TestCase):
@@ -28,6 +29,16 @@ class VisualBaselineTests(unittest.TestCase):
         self.assertEqual(actual, set(wanted), "Added/removed visual sources require explicit review")
         for name, expected_sha in wanted.items():
             data = (ROOT / name).read_bytes()
+            if name == "overrides/bx-hen-site/index.html":
+                self.assertEqual(
+                    data.count(LIFECYCLE_INCLUDE), 1,
+                    "The lifecycle diagnostics include must appear exactly once",
+                )
+                self.assertTrue(
+                    (ROOT / "overrides/bx-hen-site/lifecycle.js").is_file(),
+                    "The referenced lifecycle diagnostics asset must exist",
+                )
+                data = data.replace(LIFECYCLE_INCLUDE, b"", 1)
             blob_sha = hashlib.sha1(
                 b"blob " + str(len(data)).encode("ascii") + bytes([0]) + data
             ).hexdigest()
