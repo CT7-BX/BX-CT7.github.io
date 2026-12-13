@@ -26,7 +26,6 @@ CHECK_FILES = [
     "overrides/bx-hen-site/extras.js",
     "overrides/bx-hen-site/core.js",
     "overrides/bx-hen-site/lifecycle.js",
-    "dist/bx-hen/lifecycle.js",
     "dist/bx-hen/core.js",
     "dist/bx-hen/lifecycle.js",
     "overrides/bx-hen-site/test-monitor.js",
@@ -51,6 +50,7 @@ JS_ASSETS = [
     "dist/includes/js/dev-diagnostics.js",
     "dist/bx-hen/extras.js",
     "dist/bx-hen/core.js",
+    "dist/bx-hen/lifecycle.js",
     "dist/bx-hen/test-monitor.js",
     "dist/bx-hen/compatibility.js",
 ]
