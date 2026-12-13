@@ -340,7 +340,7 @@ for store_name in ('index.html', 'catalog.json'):
         raise RuntimeError('Arquivo da loja BX-HEN ausente: ' + store_name)
     shutil.copy2(store_file, store_dest / store_name)
 
-for extra_name in ('extras.css', 'extras.js', 'test-monitor.css', 'test-monitor.js', 'compatibility.css', 'compatibility.js'):
+for extra_name in ('extras.css', 'extras.js', 'test-monitor.css', 'test-monitor.js', 'compatibility.css', 'compatibility.js', 'lifecycle.js'):
     extra_src = source / 'bx-hen-site' / extra_name
     if not extra_src.is_file():
         raise RuntimeError('Arquivo de interface BX-HEN ausente: ' + extra_name)
