@@ -44,7 +44,7 @@ main{max-width:1040px;margin:0 auto;padding:34px 18px 50px}.hero{margin:10px 0 2
 </main>
 <script type="module">
 const $=id=>document.getElementById(id);
-let engine=null, busy=false;
+let engine=null, busy=false;\nconst conversation=[];
 const MODEL="Llama-3.2-1B-Instruct-q4f16_1-MLC";
 function add(role,text){const el=document.createElement("div");el.className="msg "+(role==="user"?"user":"ai");const label=document.createElement("small");label.textContent=role==="user"?"VOCÊ":"BX AI";el.append(label,document.createTextNode(text));$("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;return el}
 function setState(text,detail,good=false){$("state").textContent=text;$("detail").textContent=detail;$("dot").style.background=good?"#48d99a":"#e7b65a"}
