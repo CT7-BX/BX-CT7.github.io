@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080b12">
+<meta name="description" content="BX AI — assistente local e gratuito para desenvolvimento e projetos BX.">
+<title>BX AI</title>
+<style>
+:root{color-scheme:dark;--bg:#080b12;--panel:#101725;--line:#202c40;--muted:#8b9ab0;--text:#eef4ff;--cyan:#48d9ff;--blue:#3987ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#142b48 0,transparent 55%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+header{height:68px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 max(18px,calc((100vw - 1040px)/2));background:#080b12dd;position:sticky;top:0;z-index:2;backdrop-filter:blur(14px)}
+.brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.12em}.logo{width:34px;height:34px;border:1px solid #3b9dce;border-radius:10px;display:grid;place-items:center;color:var(--cyan);font-weight:900;box-shadow:0 0 20px #1d9bc533}
+.pill{font-size:11px;color:#9be9ff;border:1px solid #28617b;border-radius:30px;padding:5px 9px;letter-spacing:.08em}
+main{max-width:1040px;margin:0 auto;padding:34px 18px 50px}.hero{margin:10px 0 25px}.eyebrow{color:var(--cyan);font-size:11px;letter-spacing:.2em;font-weight:700}.hero h1{font-size:clamp(32px,6vw,52px);line-height:1.05;margin:8px 0}.hero p{color:var(--muted);max-width:650px;margin:0}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px}.panel{background:linear-gradient(160deg,#121c2b,#0d1420);border:1px solid var(--line);border-radius:17px;overflow:hidden}.side{padding:17px}.side h3{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:#a9bad0;margin:3px 0 12px}.status{padding:12px;border:1px solid var(--line);border-radius:12px;background:#0b111c;margin-bottom:12px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#e7b65a;margin-right:7px}.status strong{font-size:13px}.status p{font-size:12px;color:var(--muted);margin:5px 0 0}.btn{border:1px solid #285d7a;background:#10283b;color:#bdefff;border-radius:10px;padding:10px 12px;font-weight:650;cursor:pointer;width:100%;font-size:13px}.btn:hover{border-color:var(--cyan);background:#15364c}.btn:disabled{opacity:.5;cursor:not-allowed}.side .hint{font-size:12px;color:var(--muted);margin-top:15px}.chat{display:flex;flex-direction:column;min-height:590px}.chathead{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.chathead strong{font-size:14px}.chathead span{font-size:11px;color:var(--muted)}#messages{padding:18px;display:flex;flex-direction:column;gap:13px;flex:1;min-height:360px;max-height:56vh;overflow:auto}.msg{max-width:90%;padding:12px 14px;border:1px solid var(--line);border-radius:13px;background:#111c2b;white-space:pre-wrap;overflow-wrap:anywhere}.msg.user{align-self:flex-end;background:#102c42;border-color:#20516d}.msg.ai{align-self:flex-start}.msg small{display:block;color:var(--cyan);font-size:10px;letter-spacing:.1em;margin-bottom:5px}.composer{padding:14px;border-top:1px solid var(--line)}textarea{width:100%;min-height:74px;max-height:180px;resize:vertical;background:#090f19;border:1px solid #26364c;border-radius:12px;padding:12px;color:var(--text);font:inherit;outline:none}textarea:focus{border-color:#329bc2}.actions{display:flex;gap:9px;align-items:center;margin-top:9px}.actions .btn{width:auto;min-width:115px}.actions .note{font-size:11px;color:var(--muted)}.repo{margin-top:16px;padding:16px}.repo h3{margin:0 0 5px;font-size:14px}.repo p{margin:0 0 12px;color:var(--muted);font-size:12px}.repoRow{display:flex;gap:8px}.repoRow input{flex:1;min-width:0;background:#090f19;border:1px solid #26364c;border-radius:9px;padding:10px;color:var(--text);font:inherit}.footer{text-align:center;color:#64748b;font-size:11px;margin-top:24px}
+@media(max-width:760px){main{padding-top:23px}.layout{grid-template-columns:1fr}.side{order:2}.chat{min-height:560px}#messages{max-height:48vh}.side{display:grid;grid-template-columns:1fr;gap:8px}.hero p{font-size:14px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><div class="logo">BX</div><span>BX AI</span></div><span class="pill">LOCAL • FREE</span></header>
+<main>
+<section class="hero"><div class="eyebrow">BX DEVELOPMENT INTELLIGENCE</div><h1>Ideias viram código.</h1><p>Um assistente experimental que roda no seu próprio navegador. Sem mensalidade, sem servidor pago e sem enviar suas conversas para uma API externa.</p></section>
+<div class="layout">
+<aside class="panel side">
+<h3>Motor de inteligência</h3>
+<div class="status"><strong><span class="dot" id="dot"></span><span id="state">Modelo não carregado</span></strong><p id="detail">Carregue o modelo local para começar. O primeiro download pode ser grande.</p></div>
+<button class="btn" id="load">CARREGAR IA LOCAL</button>
+<p class="hint">A IA usa WebGPU no dispositivo. É necessário um navegador compatível e memória disponível. O modelo é baixado uma vez e fica em cache conforme o navegador permitir.</p>
+<div class="status"><strong>Privacidade</strong><p>As mensagens são processadas no dispositivo. A consulta opcional ao GitHub lê apenas repositórios públicos.</p></div>
+</aside>
+<section class="panel chat">
+<div class="chathead"><strong>Conversa BX</strong><span id="engine">Aguardando inicialização</span></div>
+<div id="messages"><div class="msg ai"><small>BX AI</small>Olá! Sou a BX AI. Carregue o modelo local para conversar comigo. Posso ajudar a pensar em código, revisar trechos que você colar e planejar melhorias nos projetos BX.</div></div>
+<div class="composer"><textarea id="prompt" placeholder="Escreva sua mensagem... (Ctrl + Enter para enviar)"></textarea><div class="actions"><button class="btn" id="send" disabled>ENVIAR</button><span class="note" id="feedback">Aguardando o modelo local.</span></div></div>
+</section>
+</div>
+<section class="panel repo">
+<h3>Leitor de repositórios públicos</h3><p>Informe usuário/repositório para consultar a descrição e os arquivos principais pelo GitHub. Esta primeira versão não altera nem publica código.</p>
+<div class="repoRow"><input id="repo" value="CT7-BX/BX-REMOTE-PLAY" aria-label="Repositório GitHub"><button class="btn" id="inspect" style="width:auto">CONSULTAR</button></div>
+<div id="repoResult" class="hint" aria-live="polite"></div>
+</section>
+<div class="footer">BX AI • versão inicial • projeto experimental e gratuito</div>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+let engine=null, busy=false;
+const MODEL="Llama-3.2-1B-Instruct-q4f16_1-MLC";
+function add(role,text){const el=document.createElement("div");el.className="msg "+(role==="user"?"user":"ai");const label=document.createElement("small");label.textContent=role==="user"?"VOCÊ":"BX AI";el.append(label,document.createTextNode(text));$("messages").append(el);$("messages").scrollTop=$("messages").scrollHeight;return el}
+function setState(text,detail,good=false){$("state").textContent=text;$("detail").textContent=detail;$("dot").style.background=good?"#48d99a":"#e7b65a"}
+$("load").addEventListener("click",async()=>{
+ if(engine)return;
+ if(!("gpu" in navigator)){setState("WebGPU indisponível","Este navegador ou dispositivo não oferece WebGPU. A interface funciona, mas a IA local não pode ser iniciada aqui.");$("feedback").textContent="Navegador sem suporte a WebGPU.";return}
+ $("load").disabled=true;setState("Preparando modelo","Baixando e inicializando o modelo local. Pode levar alguns minutos.");$("engine").textContent="Inicializando…";
+ try{
+  const {CreateMLCEngine}=await import("https://esm.run/@mlc-ai/web-llm");
+  engine=await CreateMLCEngine(MODEL,{initProgressCallback:p=>{if(p.text){$("detail").textContent=p.text;$("feedback").textContent=Math.round((p.progress||0)*100)+"%";}}});
+  setState("IA local pronta","Modelo carregado neste dispositivo.",true);$("engine").textContent="WebGPU • "+MODEL;$("send").disabled=false;$("feedback").textContent="Pode conversar.";$("load").textContent="IA CARREGADA";
+ }catch(e){console.error(e);setState("Falha ao carregar","Não foi possível carregar o modelo. Verifique conexão, memória e suporte WebGPU.");$("engine").textContent="Não inicializado";$("feedback").textContent="Falha: "+(e.message||"erro desconhecido");$("load").disabled=false}
+});
+async function send(){const prompt=$("prompt").value.trim();if(!prompt||!engine||busy)return;busy=true;$("prompt").value="";$("send").disabled=true;add("user",prompt);const out=add("ai","Pensando…");
+ try{const history=[...$("messages").querySelectorAll(".msg")].slice(-9,-1).map(el=>({role:el.classList.contains("user")?"user":"assistant",content:el.innerText.replace(/^(VOCÊ|BX AI)\s*/,"")}));const messages=[{role:"system",content:"Você é a BX AI, assistente técnica em português do Brasil. Ajude com programação, HTML, CSS, JavaScript, GitHub e projetos BX. Seja objetiva, honesta e não invente testes ou alterações que não realizou. Nunca peça tokens, senhas ou chaves secretas."},...history,{role:"user",content:prompt}];const result=await engine.chat.completions.create({messages,temperature:.7,max_tokens:700});out.lastChild.textContent=result.choices?.[0]?.message?.content||"Não consegui gerar uma resposta."}
+ catch(e){out.lastChild.textContent="Ocorreu um erro ao gerar a resposta: "+(e.message||e)}
+ finally{busy=false;$("send").disabled=false;$("prompt").focus()}
+}
+$("send").addEventListener("click",send);$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();send()}});
+$("inspect").addEventListener("click",async()=>{const value=$("repo").value.trim();if(!/^[\w.-]+\/[\w.-]+$/.test(value)){$("repoResult").textContent="Formato esperado: usuario/repositorio";return}const [owner,repo]=value.split("/");$("repoResult").textContent="Consultando GitHub…";try{const r=await fetch("https://api.github.com/repos/"+encodeURIComponent(owner)+"/"+encodeURIComponent(repo));if(!r.ok)throw Error("Repositório não encontrado ou limite público de consultas atingido.");const d=await r.json();$("repoResult").textContent=d.full_name+" • "+(d.description||"Sem descrição")+". Linguagem principal: "+(d.language||"não informada")+". Branch padrão: "+d.default_branch+". Stars: "+d.stargazers_count+". Acesso somente leitura."; }catch(e){$("repoResult").textContent=e.message}});
+</script>
+</body></html>
